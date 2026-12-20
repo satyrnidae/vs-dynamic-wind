@@ -31,7 +31,8 @@ public class WeathervaneRenderer : VaneRendererBase
 
         if (!capi.IsGamePaused)
         {
-            currentYaw = VaneTurnRate.EaseYaw(currentYaw, be.GetTargetYaw(), be.GetWindSpeed(), dt, turnSqueak);
+            be.SampleWind(out float targetYaw, out double windSpeed);
+            currentYaw = VaneTurnRate.EaseYaw(currentYaw, targetYaw, windSpeed, dt, turnSqueak);
         }
 
         Vec3d cam = capi.World.Player.Entity.CameraPos;

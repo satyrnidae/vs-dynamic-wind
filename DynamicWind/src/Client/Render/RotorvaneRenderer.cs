@@ -51,9 +51,10 @@ public class RotorvaneRenderer : VaneRendererBase
 
         if (!capi.IsGamePaused)
         {
-            currentYaw = VaneTurnRate.EaseYaw(currentYaw, be.GetTargetYaw(), be.GetWindSpeed(), dt, turnSqueak);
+            be.SampleWind(out float targetYaw, out double windSpeed);
+            currentYaw = VaneTurnRate.EaseYaw(currentYaw, targetYaw, windSpeed, dt, turnSqueak);
 
-            float targetSpinSpeed = be.GetSpinSpeed();
+            float targetSpinSpeed = be.GetSpinSpeed(targetYaw, windSpeed);
             currentSpinSpeed += (targetSpinSpeed - currentSpinSpeed) * Math.Min(1f, dt * SpinSpeedEaseRatePerSecond);
             spinAngle += currentSpinSpeed * dt;
             spinAngle = GameMath.Mod(spinAngle, GameMath.TWOPI);

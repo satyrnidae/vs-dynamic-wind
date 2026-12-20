@@ -64,14 +64,8 @@ public abstract class BlockEntityVaneBase : BlockEntity
     /// <summary>Yaw (radians) for the rotating assembly to point downwind; NaN when calm/occluded (hold position).</summary>
     public float GetTargetYaw()
     {
-        if (Api == null) return float.NaN;
-        // Like windmill rotors (BEBehaviorWindmillRotor.CheckWindSpeed): a vane buried in a cave or
-        // otherwise not sky-exposed catches no wind, so it holds still. Gate on sun light level (< 5),
-        // honouring the same `undergroundWindmills` world-config escape hatch windmills use.
-        if (VaneWind.IsOccluded(Api, Pos)) return float.NaN;
-
-        Vec3d w = Api.World.BlockAccessor.GetWindSpeedAt(Pos.ToVec3d());
-        return VaneWind.TargetYawFor(w);
+        SampleWind(out float targetYaw, out _);
+        return targetYaw;
     }
 
     /// <summary>True directional wind magnitude at this block (0 when calm or occluded); drives how fast
@@ -79,10 +73,27 @@ public abstract class BlockEntityVaneBase : BlockEntity
     /// - same cave/undergroundWindmills gate as <see cref="GetTargetYaw"/>.</summary>
     public double GetWindSpeed()
     {
-        if (Api == null || VaneWind.IsOccluded(Api, Pos)) return 0.0;
+        SampleWind(out _, out double windSpeed);
+        return windSpeed;
+    }
 
+    /// <summary><see cref="GetTargetYaw"/> and <see cref="GetWindSpeed"/> from one occlusion check and one
+    /// wind sample. Renderers call this once per frame, because each separate call runs the whole
+    /// <c>GetWindSpeedAt</c> hook chain.</summary>
+    public void SampleWind(out float targetYaw, out double windSpeed)
+    {
+        // Like windmill rotors (BEBehaviorWindmillRotor.CheckWindSpeed): a vane buried in a cave or
+        // otherwise not sky-exposed catches no wind, so it holds still. Gate on sun light level (< 5),
+        // honouring the same `undergroundWindmills` world-config escape hatch windmills use.
+        if (Api == null || VaneWind.IsOccluded(Api, Pos))
+        {
+            targetYaw = float.NaN;
+            windSpeed = 0.0;
+            return;
+        }
         Vec3d w = Api.World.BlockAccessor.GetWindSpeedAt(Pos.ToVec3d());
-        return VaneWind.SpeedOf(w);
+        targetYaw = VaneWind.TargetYawFor(w);
+        windSpeed = VaneWind.SpeedOf(w);
     }
 
     public override void GetBlockInfo(IPlayer forPlayer, StringBuilder dsc)

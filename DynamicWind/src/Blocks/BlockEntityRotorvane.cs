@@ -88,7 +88,8 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
         if (sound == null || sound.IsDisposed) return;
         if (capi != null && capi.IsGamePaused) return;
 
-        double frac = GetWindSpeed() / WindReference.Speed;
+        SampleWind(out float targetYaw, out double windSpeed);
+        double frac = windSpeed / WindReference.Speed;
         if (frac > 1) frac = 1;
 
         float dtSeconds = SoundUpdateMs / 1000f;
@@ -97,7 +98,7 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
         currentVolume += (targetVolume - currentVolume) * Math.Min(1f, dtSeconds * VolumeEaseRatePerSecond);
         sound.SetVolume(currentVolume);
 
-        float targetPitch = (float)(MinPitch + (MaxPitch - MinPitch) * frac) * Math.Abs(GetDirectionalMod());
+        float targetPitch = (float)(MinPitch + (MaxPitch - MinPitch) * frac) * Math.Abs(GetDirectionalMod(targetYaw));
         currentPitch += (targetPitch - currentPitch) * Math.Min(1f, dtSeconds * PitchEaseRatePerSecond);
         sound.SetPitch(currentPitch);
     }
@@ -143,23 +144,21 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
 
     /// <summary>Angular speed (radians/s) the spinner should turn at: wind strength scaled by how well the
     /// assembly's current facing catches the wind (see <see cref="GetDirectionalMod"/>) - head-on toward
-    /// the wind spins it forward at full rate, facing away reverses it.</summary>
-    public float GetSpinSpeed()
+    /// the wind spins it forward at full rate, facing away reverses it. Takes the values that the caller
+    /// already sampled with <see cref="BlockEntityVaneBase.SampleWind"/>.</summary>
+    public float GetSpinSpeed(float targetYaw, double windSpeed)
     {
-        if (Api == null) return 0f;
-
-        float speed = (float)GetWindSpeed() * RotorvaneSpeedMult;
-        return speed * GetDirectionalMod();
+        float speed = (float)windSpeed * RotorvaneSpeedMult;
+        return speed * GetDirectionalMod(targetYaw);
     }
 
     /// <summary>Cosine of the angle between the assembly's current (eased) yaw and the yaw it's swinging
     /// toward: +1 when fully caught up and facing the wind head-on, 0 when perpendicular (stalled), -1 when
     /// still facing the opposite way (spins backwards) - same head-on/perpendicular/reversed convention the
     /// windmill rotor patch uses. 1 (no modulation) when calm/occluded, since speed is already 0 then.</summary>
-    private float GetDirectionalMod()
+    private float GetDirectionalMod(float target)
     {
         if (renderer is not RotorvaneRenderer rotorRenderer) return 1f;
-        float target = GetTargetYaw();
         if (float.IsNaN(target)) return 1f;
         return GameMath.Cos(GameMath.AngleRadDistance(rotorRenderer.CurrentYaw, target));
     }
