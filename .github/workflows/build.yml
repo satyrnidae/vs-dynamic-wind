@@ -1,8 +1,14 @@
 name: Build
 
-# Full mod build (needs game DLLs). Separate from ci.yml so a CDN/ModDB outage
-# cannot block the quick test job.
+# Full mod build (needs game DLLs). Also reused by release.yml via workflow_call.
+# Separate from ci.yml so a CDN/ModDB outage cannot block the quick test job.
 on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "Dependency mode"
+        type: string
+        default: pinned
   push:
     branches: [main]
   pull_request:
