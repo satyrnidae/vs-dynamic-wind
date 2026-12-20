@@ -16,39 +16,82 @@ Built for Vintage Story **1.22.3**.
 
 ## What it does
 
-Vanilla wind is a scalar that always blows due east. This mod gives it a real direction
-and couples the rest of the world to it:
+Vanilla wind is a scalar. It always blows due east. This mod gives wind a real direction
+and links the rest of the world to it.
 
-- **Direction & speed**: a jetstream base flow plus moving pressure cells (highs and
-  lows) determine the true wind vector everywhere. Wind speed is *additive*: vanilla's
-  own natural speed variation stays as a baseline, and pressure fronts add on top of it,
-  so calm weather never goes globally dead and fronts still blow through when the
-  baseline is quiet.
-- **Particles, foliage sway, blowing snow, dropped items (including maple seeds), and
-  ground-movement wind** all follow the true wind vector automatically; vanilla already
-  routes these through the game's wind query, so no extra patches are needed for them.
-- **Clouds** drift toward the wind bearing instead of a fixed direction.
-- **Windmills** generate power based on the angle between the wind and the rotor axle.
-  Head-on is full power, crosswind stalls it, and a wind from behind spins the rotor
-  backwards.
-- **Sailboats** get a real speed bonus running with the wind, a penalty running against
-  it, and something in between on a crosswind. Tacking upwind is not modeled.
-- **Weather** responds to the pressure field: storms and rain form in low-pressure
-  systems, highs bring fair weather, matching real synoptic charts. Moving lows also
-  render warm and cold fronts on the map, split by real hemisphere/latitude geography,
-  including front occlusion as a fast-moving cold front catches up to another system.
-- **Terrain** shapes both pressure (sun-warmed land vs. cool water drives local pressure
-  differences, giving the map real spatial variation) and wind itself (orographic
-  slowdown climbing a slope, deflection around obstacles, and lee-side wake).
-- **Real latitude & seasons**: the wind field uses the game's actual (repeating)
-  climate latitude, not a naive map-center assumption, and the jetstream tilts
-  poleward in summer and equatorward in winter like a real hemisphere.
-- **Wind map overlay**: the full world map shows a grid of arrows indicating wind
-  direction and relative speed, tinted by local pressure (crimson = low, cobalt = high).
+### Wind field
 
-The simulation is server-authoritative: the server runs the pressure-cell simulation and
-syncs a small amount of state to clients, who evaluate the same deterministic wind
-function locally rather than streaming per-block wind data.
+- **Jetstream.** A west-to-east base flow sets the main wind direction. The flow tilts
+  toward the pole in summer and toward the equator in winter.
+- **Pressure cells.** Moving low and high pressure systems bend and strengthen the wind.
+  Lows turn counter-clockwise. Highs turn clockwise. Cells are large (15,000 to 30,000
+  blocks). They drift with the wind, spread out, and fade.
+- **Additive speed.** Vanilla wind speed stays as the baseline. Pressure systems add
+  speed on top of it. Calm weather cannot set wind to zero everywhere.
+- **Sea breeze.** Land and water have different temperatures. Wind blows toward the
+  warmer air. The effect reverses at night. The wind direction changes, but the average
+  wind speed does not.
+- **Terrain.** Wind slows when it climbs a slope. It bends around obstacles. It slows in
+  the lee of high ground. The server applies this effect. (It needs Algernon's Terrain
+  Sampler.)
+- **Latitude and seasons.** The mod uses the game's real climate latitude.
+- **Indoor and underground shelter.** Wind is reduced or removed in enclosed places.
+
+### Things that follow the wind
+
+- Particles, foliage, blowing snow, rain, dropped items (including maple seeds), and
+  ground-movement wind use the true wind direction.
+- Clouds and precipitation patterns drift with the wind.
+- Windmills produce power by the angle between the wind and the rotor axle. Head-on gives
+  full power. Crosswind gives minimum power. Wind from behind turns the rotor backward.
+- Weathervane and rotorvane blocks show wind direction. The rotorvane also spins with
+  the wind.
+
+### Weather
+
+- Storms and rain form in low-pressure systems. Highs bring fair weather.
+- Moving lows have warm fronts and cold fronts. A cold front can catch another system.
+  This makes an occluded front, and the low then fades faster.
+- Air masses have a temperature. Fronts change the local temperature.
+- Humidity follows terrain, water, and pressure. It changes the rainfall value.
+  An optional line shows humidity in the HUD Clock mod. An optional link to Immersive
+  Body Temperature uses humidity.
+
+### Map layers
+
+All layers show on the full world map only. Each layer has a toggle in the map legend.
+
+- **Wind arrows.** Arrow direction is wind direction. Arrow length is wind speed.
+  Colour shows pressure: red is low, blue is high.
+- **Fronts and isobars.** Fronts show as lines with symbols. Blue triangles are cold
+  fronts. Red half-circles are warm fronts. Purple lines are occluded fronts. Isobars
+  show pressure rings around every system.
+- **Doppler radar.** Green to red shows rain intensity. Blue to purple shows snow.
+
+### Sailboats
+
+- **Sail trim.** The sail turns up to 90 degrees to each side. You can trim in three ways:
+  - Hold `[` or `]` to turn the sail.
+  - Hold `Ctrl` and press `A` or `D`. `Ctrl` changes `A` and `D` from steering to trim.
+  - Right-click one of the two sheet handles (the rope ends at the deck) to turn the
+    sail one step.
+- **Angle-based thrust.** Thrust depends on wind speed and on the angle between the wind
+  and the sail. A tailwind gives a bonus. A headwind gives a penalty. A well-set sail on a
+  crosswind gives a small bonus. A fully feathered sail gives almost no thrust.
+  Sailing straight into the wind is slow. Tacking is not modelled.
+- **Visuals.** The mast, the yard, and the clew ropes move with the trim. The sail
+  fills with wind. The weathervane flag on the mast shows wind direction.
+
+### Commands
+
+- `/dwind debug` shows wind bearing, speed, pressure, and seasonal bias at your position.
+- `/dwind cells` lists the active pressure cells.
+- `/dwind sail` checks the trim chain of the boat you sit in.
+- `.dwind sail` is the client version of the same check. `.dwind sailgraph` shows or
+  hides a live graph of the wind and trim terms.
+
+The server runs the simulation and syncs a small state to clients. Clients calculate the
+same wind function locally. No per-block wind data is sent.
 
 ## Installation
 
@@ -61,19 +104,23 @@ function locally rather than streaming per-block wind data.
 
 ## Configuration
 
-All settings live in the mod's server-side JSON config and are synced to clients. With
-ConfigLib installed, every setting is also exposed in an in-game GUI, grouped by
-category. Without it, edit the config file directly and restart or use the mod's admin
-command to apply changes (requires the `controlserver` privilege on a multiplayer
-server; the singleplayer host always has it).
+Settings are in the server JSON config. The server syncs them to clients. With ConfigLib,
+each setting also shows in an in-game GUI. Changes need the `controlserver` privilege on
+a multiplayer server. The singleplayer host has it.
 
-Notable tunables include jetstream strength, front wind strength, pressure-cell spawn
-rate and sizing, orographic slowdown/deflection strength, seasonal jetstream tilt angle,
-indoor/underground wind occlusion, and heat/cold wave frequency. See in-game tooltips
-(via ConfigLib) or the config file's field names for the full list.
+The config has 16 flat settings. Almost all are on/off toggles:
 
-Use `/dynamicwind debug` in-game to inspect the current wind field state (bearing,
-speed, seasonal bias, and more) at your position.
+- Wind: `SeasonalBias`, `AdvectWithWind`, `OrographicEnabled`, `CloudsFollowWind`
+- Pressure cells: `MaxActiveCells` (default 2)
+- Humidity: `HumidityEnabled`, `HumidityHudClockLineEnabled`,
+  `HumidityBodyTempCompatEnabled`
+- Shelter: `OcclusionEnabled`, `OcclusionRoomsZeroWind`
+- Windmills and boats: `WindmillDirectionality`, `SailboatEnabled`,
+  `SailboatSailAngleEnabled`
+- Map layers (start state only): `WindDirectionMapLayerVisibleByDefault`,
+  `FrontMapLayerVisibleByDefault`, `DopplerRadarMapLayerVisibleByDefault`
+
+Strengths, rates, sizes, and angles are fixed in the code. They are not settings.
 
 ## Compatibility
 
