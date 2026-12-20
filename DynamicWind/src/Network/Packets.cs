@@ -46,3 +46,17 @@ public class ConfigUpdateRequestPacket
 {
     public DynamicWindConfig Config = new();
 }
+
+/// <summary>
+/// Server-to-client terrain-height window (see <c>TerrainHeightGrid</c>) for orographic wind where the
+/// client has no chunks loaded. <see cref="Packed"/> is the deflated delta-coded short grid.
+/// </summary>
+[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+public class TerrainGridPacket
+{
+    public int OriginTileX;
+    public int OriginTileZ;
+    public int Width;
+    public int Height;
+    public byte[] Packed = System.Array.Empty<byte>();
+}
