@@ -72,6 +72,7 @@ public abstract class DynamicWindModCommon : ModSystem
         Channel = (api.Network.GetChannel(ChannelName) ?? api.Network.RegisterChannel(ChannelName))
             .RegisterMessageType(typeof(DynamicWindConfig))
             .RegisterMessageType(typeof(WindFieldState))
+            .RegisterMessageType(typeof(TerrainGridPacket))
             .RegisterMessageType(typeof(ConfigUpdateRequestPacket));
     }
 

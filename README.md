@@ -151,6 +151,12 @@ Build output lands in `bin/Debug/Mods/mod/`. To produce a distributable zip, run
 `./build.sh` (or `build.ps1` on Windows), which uses Cake to package a release under
 `Releases/`.
 
+To run the unit tests (no game install needed):
+
+```bash
+dotnet test DynamicWind.Tests
+```
+
 ## License
 
 Released under [CC0 1.0](LICENSE), public domain. See [THIRD_PARTY](THIRD_PARTY) for
