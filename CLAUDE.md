@@ -869,12 +869,18 @@ Conventions:
   repopulate them before building - they are compile-time only (`<Private>False</Private>`) and never shipped:
   ```bash
   mkdir -p libs
-  unzip -o -j .../configlib_1.12.0.zip configlib.dll -d libs
+  unzip -o -j .../configlib_1.13.1.zip configlib.dll -d libs
   unzip -o -j .../algernonsterrainsampler_1.3.0.zip AlgernonsTerrainSampler.dll -d libs
   ```
   (Source zips live in the player's `VintagestoryData/Mods/` once installed.)
 - `bin/`, `obj/`, `Releases/` (Cake package output), and `libs/` are git-ignored. The `.gitignore` is the
   standard C#/VisualStudio/VSCode/Rider template plus the `Releases/` and `libs/` lines.
+- CI: `.github/workflows/ci.yml` runs the stub-based unit tests only. `.github/workflows/build.yml` runs the full Cake
+  build: `.github/scripts/fetch-deps.sh` downloads the pinned game server archive from `cdn.vintagestory.at` and the two
+  `libs/` DLLs from the ModDB API (`mods.vintagestory.at/api/mod/<alias>`), checks SHA-256 against `.github/deps.json`, then
+  `./build.sh`. A weekly/manual `latest` mode takes the newest ModDB release tagged for the pinned game version (hashes
+  only logged). Bump `deps.json` (game version + hashes) with `modinfo.json`. Only the mod zip is uploaded; never upload or
+  commit game/third-party DLLs. ConfigLib 1.12.0 is retracted and unsafe - pin 1.13.1.
 - Commits are SSH-signed (the global git config enables `commit.gpgsign`); never bypass signing.
 
 ## Build / install

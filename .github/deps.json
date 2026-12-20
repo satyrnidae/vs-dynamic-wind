@@ -1,0 +1,16 @@
+{
+  "game": "1.22.3",
+  "gameSha256": "eae3a29f580ca9e4334e2f9aa12cbdbca48da19ed250cc8d679347f52e9ae772",
+  "mods": {
+    "algernonsterrainsampler": {
+      "pinned": "1.3.0",
+      "sha256": "3519c79113808041dcb22fd0fe338c93f6b669699cc8f456546a0c118722e3b4",
+      "dll": "AlgernonsTerrainSampler.dll"
+    },
+    "configlib": {
+      "pinned": "1.13.1",
+      "sha256": "4cb434e586a129391f9a5e999e5bbf5d0fafbd4ffae53a5f4403d40af2faf522",
+      "dll": "configlib.dll"
+    }
+  }
+}
