@@ -18,6 +18,7 @@ Vintage Story **1.22.3** code mod.
 
 - Output: `DynamicWind/bin/Debug/Mods/mod/`. Package a release with the Cake build (`Releases/`).
 - `tools/keyframegen/` is a standalone console tool (own `.csproj`, not in the mod build). It bakes the sailboat's clew-rope animation keyframes. Run it with `dotnet run -- <input.json> <output.json>` from that directory; splice its branch objects into `patches/boat-sailed-animations.json`. Needs the same `VINTAGE_STORY` env var.
+- Tests: `dotnet test DynamicWind.Tests` runs the xUnit tests for the pure math. They need no game DLLs and no `VINTAGE_STORY`. CI runs them, but not the mod build. See `CLAUDE.md`, "Build / install".
 
 ## Structure
 
