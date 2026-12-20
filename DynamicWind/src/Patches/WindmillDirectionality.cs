@@ -2,6 +2,7 @@ using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using DynamicWind.Config;
+using DynamicWind.WindSystem;
 using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -144,7 +145,11 @@ internal static class WindmillDirectionality
 
         // The real, hooked wind at this block - front excess, jetstream noise, orographic slowdown,
         // occlusion all already folded in - NOT vanilla's raw, undirected noise (see class remarks).
-        Vec3d trueWind = api.World.BlockAccessor.GetWindSpeedAt(pos.ToVec3d());
+        // The windSpeed write below replaces vanilla's value, so it must also keep vanilla's cave gate.
+        // An occluded rotor reads calm, and its eased speed decays to zero.
+        Vec3d trueWind = VaneWind.IsOccluded(api, pos)
+            ? new Vec3d()
+            : api.World.BlockAccessor.GetWindSpeedAt(pos.ToVec3d());
         double len = Math.Sqrt(trueWind.X * trueWind.X + trueWind.Z * trueWind.Z);
         // SIGNED alignment (no Math.Abs). The sign chooses spin direction; magnitude is the power. Left at
         // 0 when calm - with len also 0 the eased speed just decays toward 0 regardless (see below).
