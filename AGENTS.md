@@ -12,7 +12,7 @@ Vintage Story **1.22.3** code mod.
 
   ```bash
   mkdir -p libs
-  unzip -o -j .../configlib_1.12.0.zip configlib.dll     -d libs
+  unzip -o -j .../configlib_1.13.1.zip configlib.dll     -d libs
   unzip -o -j .../algernonsterrainsampler_1.3.0.zip      AlgernonsTerrainSampler.dll -d libs
   ```
 

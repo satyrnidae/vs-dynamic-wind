@@ -1,0 +1,43 @@
+name: Build
+
+# Full mod build (needs game DLLs). Separate from ci.yml so a CDN/ModDB outage
+# cannot block the quick test job.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1" # weekly, Monday: also runs the "latest libs" check
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Dependency mode"
+        type: choice
+        options: [pinned, latest]
+        default: pinned
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      MODE: ${{ github.event_name == 'schedule' && 'latest' || inputs.mode || 'pinned' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Fetch game files and libs
+        run: .github/scripts/fetch-deps.sh "$MODE" "$RUNNER_TEMP/vs"
+      - name: Build and package (Cake)
+        env:
+          VINTAGE_STORY: ${{ runner.temp }}/vs
+        run: ./build.sh
+      # Only the packaged mod zip is uploaded. No game files, no third-party DLLs.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dynamicwind-${{ env.MODE }}
+          path: Releases/*.zip
+          if-no-files-found: error
