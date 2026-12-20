@@ -890,6 +890,17 @@ Conventions:
   `VINTAGE_STORY` env var), then splice the branch objects in the output into
   `patches/boat-sailed-animations.json`'s `rotatesail` animation. Regenerate whenever the boat shape or the
   clew-rope shape patch changes.
+- `DynamicWind.Tests/` - xUnit project for the pure math. It needs no game DLLs and no `VINTAGE_STORY`.
+  It compiles chosen mod sources straight into the test assembly with `<Compile Include="..\DynamicWind\src\...">`.
+  It does not reference the mod project. The linked files are `AngleMath`, `EllipseGeometry`, `Vec2Math`,
+  `WindReference`, `PressureCell`, `WindField` and `SailboatWindMath`.
+  Small stubs in `DynamicWind.Tests/Stubs/` replace the game API that those files touch (`Vec2d`, `GameMath`,
+  and empty `Network`/`TerrainSystem` types). Stubs must keep the real signatures.
+  To test more code, link the file. If the file uses game types, move its pure part into its own file first,
+  as `SailboatWindMath.cs` does for `SailboatWind` (a `partial` class).
+  Run `dotnet test DynamicWind.Tests`.
+- CI (`.github/workflows/ci.yml`) runs those tests on every push to `main` and every pull request.
+  CI does not build the mod, because the game DLLs are not available there.
 
 ## Decompiling the game (when XML docs are insufficient)
 
