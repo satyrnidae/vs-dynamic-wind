@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using DynamicWind.Config;
 using DynamicWind.Patches;
 using DynamicWind.WindSystem;
 using HarmonyLib;
@@ -25,9 +26,12 @@ namespace DynamicWind.Compat;
 /// <see cref="DynamicWindRuntime.ServerConfig"/> directly rather than side-dispatching like
 /// <see cref="Patches.WeatherCoupling"/> does.
 ///
-/// Entirely gated by <see cref="Config.DynamicWindConfig.HumidityBodyTempCompatEnabled"/> (checked by the
-/// caller before <see cref="Apply"/> is invoked) - this reaches into another mod's private tick logic, whose
-/// internals could change on any update, so it must be trivial to turn off.
+/// Entirely gated by <see cref="Config.DynamicWindConfig.HumidityBodyTempCompatEnabled"/> - this reaches into
+/// another mod's private tick logic, whose internals could change on any update, so it must be trivial to
+/// turn off. The caller checks the flag before <see cref="Apply"/>, so a world that loads with it off never
+/// patches. The postfixes check it again on every call, together with
+/// <see cref="Config.DynamicWindConfig.HumidityEnabled"/>, so a live config change turns the compat off
+/// without a restart. Turning it on after a load with it off needs a restart.
 /// </summary>
 internal static class ImmersiveBodyTemperatureCompat
 {
@@ -90,9 +94,17 @@ internal static class ImmersiveBodyTemperatureCompat
     // Former DynamicWindConfig tunable, now a fixed constant (see DynamicWindConfig's class remarks).
     private const float HumidityDiscomfortMax = 1.5f;
 
+    /// <summary>The server field, or null if the compat is off in the live config.</summary>
+    private static WindField? ActiveField()
+    {
+        DynamicWindConfig? cfg = DynamicWindRuntime.ServerConfig;
+        if (cfg == null || !cfg.HumidityEnabled || !cfg.HumidityBodyTempCompatEnabled) return null;
+        return DynamicWindRuntime.ServerField;
+    }
+
     private static void HumidityPostfix(object __instance)
     {
-        WindField? field = DynamicWindRuntime.ServerField;
+        WindField? field = ActiveField();
         if (field == null) return;
 
         var entity = entityGetter!.GetValue(__instance) as Entity;
@@ -128,7 +140,7 @@ internal static class ImmersiveBodyTemperatureCompat
 
     private static void WetnessPostfix(object __instance, (Entity? entity, double lastUpdateHours, float wetnessBefore) __state)
     {
-        WindField? field = DynamicWindRuntime.ServerField;
+        WindField? field = ActiveField();
         if (field == null) return;
 
         Entity? entity = __state.entity;
