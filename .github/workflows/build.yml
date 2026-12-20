@@ -34,7 +34,7 @@ jobs:
       - name: Build and package (Cake)
         env:
           VINTAGE_STORY: ${{ runner.temp }}/vs
-        run: bash ./build.sh
+        run: ./build.sh
       # Only the packaged mod zip is uploaded. No game files, no third-party DLLs.
       - uses: actions/upload-artifact@v5
         with:
