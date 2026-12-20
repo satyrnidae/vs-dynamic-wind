@@ -23,6 +23,19 @@ public class DynamicWindModClient : DynamicWindModCommon
     private IClientNetworkChannel ClientChannel => (IClientNetworkChannel)Channel;
     private Harmony? harmony;
     private SailTrimInput? sailTrimInput;
+    // Latest server-synced terrain window; swapped whole (immutable), read lock-free from the wind hook.
+    private volatile TerrainHeightGrid? terrainGrid;
+
+    private void OnTerrainGridReceived(TerrainGridPacket packet)
+    {
+        TerrainHeightGrid? grid = TerrainHeightGrid.Decode(packet.OriginTileX, packet.OriginTileZ, packet.Width, packet.Height, packet.Packed);
+        if (grid == null)
+        {
+            Mod.Logger.Warning("[dynamicwind] Ignoring malformed terrain grid packet.");
+            return;
+        }
+        terrainGrid = grid;
+    }
 
     #region Setup
 
@@ -38,10 +51,15 @@ public class DynamicWindModClient : DynamicWindModCommon
 
         SetupTerrainTempFunc(api);
         SetupTerrainHumidityFunc(api);
-        // Client has no terrain sampler; use the rain-map height (loaded chunks) so the minimap shows
-        // orographic curving around terrain near the player.
+        // Client has no terrain sampler. Inside the server-synced height window (TerrainGridPacket) use that,
+        // so orographic wind matches the server's; outside it fall back to the rain-map height, which only
+        // works for loaded chunks (and returns 0 elsewhere).
         var heightCache = new ThermalCache((x, z, _) => api.World.BlockAccessor.GetRainMapHeightAt((int)x, (int)z), tile: 8.0, bucketHours: 1e9);
-        Field.TerrainHeightFunc = (x, z) => heightCache.Get(x, z, 0);
+        Field.TerrainHeightFunc = (x, z) =>
+        {
+            TerrainHeightGrid? grid = terrainGrid;
+            return grid != null && grid.TryGet(x, z, out double h) ? h : heightCache.Get(x, z, 0);
+        };
 
         api.Event.OnGetWindSpeed += OnGetWindSpeed;
         api.Event.OnGetClimate += OnGetClimate;
@@ -61,6 +79,7 @@ public class DynamicWindModClient : DynamicWindModCommon
 
         ClientChannel.SetMessageHandler<DynamicWindConfig>(OnConfigReceived);
         ClientChannel.SetMessageHandler<WindFieldState>(OnStateReceived);
+        ClientChannel.SetMessageHandler<TerrainGridPacket>(OnTerrainGridReceived);
 
         // Sail trim diagnostics (".dwind sail" / ".dwind sailgraph"). Trim itself now comes from Ctrl+A/D
         // (SailboatWind.HandleCtrlTrim), read directly off synced EntityControls - no client input to wire up here.

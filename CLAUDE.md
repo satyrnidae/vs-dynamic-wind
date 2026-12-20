@@ -911,8 +911,12 @@ in the install root. Example:
 
 ## Known limitations / future work
 
-- Orographic affects server-side wind only (sampler is server-side); client cloud/particle visuals use the
-  base field - a minor magnitude divergence near mountains. A coarse-grid broadcast could close it.
+- Orographic height on the client comes from a server-synced window (`TerrainGridPacket`, `TerrainHeightGrid`):
+  32-block tiles, +-94 tiles (~3000 blocks) around the player, delta-coded shorts, deflated. The server sends it
+  on join and again when the player is 1000 blocks from the window centre (`DynamicWindModServer.SyncTerrainGrids`,
+  gated by `OrographicEnabled`). Client `Field.TerrainHeightFunc` reads it with bilinear interpolation and
+  falls back to the rain-map height outside the window. Residual divergence: bilinear 32-block nodes vs the
+  server's 8-block tiles, and anything beyond ~3000 blocks of the player. Unverified in-game as of writing.
 - `WindAt` + orographic samples on every server `GetWindSpeedAt`; if profiling shows cost, memoize the
   terrain height by coarse tile.
 - Sailboat tacking (upwind gain by zig-zag) is intentionally not implemented - trim, not tacking, is the

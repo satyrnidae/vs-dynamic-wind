@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using AlgernonsTerrainSampler;
 using DynamicWind.Compat;
 using DynamicWind.Entities;
@@ -103,6 +106,7 @@ public class DynamicWindModServer : DynamicWindModCommon
     private void OnServerTick(float dt)
     {
         sim.CapturePlayerSnapshot();
+        SyncTerrainGrids();
         double now = sapi.World.Calendar.TotalHours;
 
         // Fronts are a pure, deterministic function of the synced pressure cells, so the client computes
@@ -116,8 +120,67 @@ public class DynamicWindModServer : DynamicWindModCommon
         }
     }
 
+    // Per-player centre (world x, z) of the terrain window last sent; a uid in `terrainGridPending` has a
+    // build in flight. Main-thread only, except the build itself, which runs on the thread pool.
+    private readonly Dictionary<string, (double X, double Z)> terrainGridSent = new();
+    private readonly HashSet<string> terrainGridPending = new();
+
+    /// <summary>
+    /// Keeps each player's terrain window fresh: sends one when they have none, and again once they stray
+    /// <see cref="TerrainHeightGrid.ResendDistance"/> from its centre. Skipped when orographic wind is off
+    /// or there is no sampler. Sampling runs off the main thread (the sim thread already calls the sampler
+    /// the same way); the packet is queued back to the main thread to send.
+    /// </summary>
+    private void SyncTerrainGrids()
+    {
+        if (sampler == null || !Config.OrographicEnabled) return;
+        foreach (IPlayer p in sapi.World.AllOnlinePlayers)
+        {
+            if (p is not IServerPlayer player || player.ConnectionState != EnumClientState.Playing) continue;
+            var entity = player.Entity;
+            if (entity == null) continue;
+            string uid = player.PlayerUID;
+            if (terrainGridPending.Contains(uid)) continue;
+            double px = entity.Pos.X, pz = entity.Pos.Z;
+            if (terrainGridSent.TryGetValue(uid, out var c))
+            {
+                double dx = px - c.X, dz = pz - c.Z;
+                if (dx * dx + dz * dz < TerrainHeightGrid.ResendDistance * TerrainHeightGrid.ResendDistance) continue;
+            }
+
+            terrainGridPending.Add(uid);
+            var sam = sampler;
+#pragma warning disable CA1416
+            Task.Run(() =>
+            {
+                TerrainHeightGrid? grid = null;
+                try { grid = TerrainHeightGrid.Build(px, pz, (x, z) => (int)sam.GetBlockColumnHeight(x, z)); }
+                catch (Exception e) { Mod.Logger.Error("[dynamicwind] Terrain grid build failed: {0}", e); }
+                sapi.Event.EnqueueMainThreadTask(() =>
+                {
+                    terrainGridPending.Remove(uid);
+                    if (grid == null) return;
+                    // Player may have left; Resend rules above handle everything else.
+                    IServerPlayer? target = sapi.World.PlayerByUid(uid) as IServerPlayer;
+                    if (target == null || target.ConnectionState != EnumClientState.Playing) return;
+                    terrainGridSent[uid] = grid.Centre;
+                    ServerChannel.SendPacket(new TerrainGridPacket
+                    {
+                        OriginTileX = grid.OriginTileX,
+                        OriginTileZ = grid.OriginTileZ,
+                        Width = grid.Width,
+                        Height = grid.Height,
+                        Packed = grid.Encode(),
+                    }, target);
+                }, "dynamicwind-terraingrid");
+            });
+#pragma warning restore CA1416
+        }
+    }
+
     private void OnPlayerJoin(IServerPlayer player)
     {
+        terrainGridSent.Remove(player.PlayerUID); // fresh client: needs a window even if one was sent before
         // Order matters: OnStateReceived's BaseStrength/MeanderAmplitude/etc. overwrite whatever
         // ApplyConfigToField set from OnConfigReceived, so Config must arrive first. The channel
         // delivers packets in send order, so sending in this order is sufficient - don't reorder.
