@@ -53,8 +53,10 @@ public class DynamicWindModClient : DynamicWindModCommon
         SetupTerrainHumidityFunc(api);
         // Client has no terrain sampler. Inside the server-synced height window (TerrainGridPacket) use that,
         // so orographic wind matches the server's; outside it fall back to the rain-map height, which only
-        // works for loaded chunks (and returns 0 elsewhere).
-        var heightCache = new ThermalCache((x, z, _) => api.World.BlockAccessor.GetRainMapHeightAt((int)x, (int)z), tile: 8.0, bucketHours: 1e9);
+        // works for loaded chunks (and returns 0 elsewhere). A 0 is not cached, so the tile reads its real
+        // height once its chunk loads.
+        var heightCache = new ThermalCache((x, z, _) => api.World.BlockAccessor.GetRainMapHeightAt((int)x, (int)z),
+            tile: 8.0, bucketHours: 1e9, shouldCache: h => h > 0);
         Field.TerrainHeightFunc = (x, z) =>
         {
             TerrainHeightGrid? grid = terrainGrid;
