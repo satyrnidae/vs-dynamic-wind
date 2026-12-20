@@ -54,25 +54,23 @@ internal static class WeatherCoupling
     // Former DynamicWindConfig tunable, now a fixed constant (see DynamicWindConfig's class remarks).
     private const double StormCouplingStrength = 1.0;
 
-    private static bool patched;
-
     #endregion
 
     #region Patch Application
 
     public static void Apply(Harmony harmony, ILogger logger)
     {
-        if (patched) return;
+        if (!PatchGuard.TryClaim(nameof(WeatherCoupling), harmony.Id)) return;
         MethodInfo? target = AccessTools.Method(typeof(WeatherSystemBase), "GetRainCloudness");
         if (target == null)
         {
+            PatchGuard.Unclaim(nameof(WeatherCoupling), harmony.Id);
             logger.Warning("[dynamicwind] WeatherSystemBase.GetRainCloudness not found - precipitation coupling disabled.");
             return;
         }
         harmony.Patch(target,
             prefix: new HarmonyMethod(typeof(WeatherCoupling), nameof(DriftPrefix)),
             postfix: new HarmonyMethod(typeof(WeatherCoupling), nameof(Postfix)));
-        patched = true;
         logger.Notification("[dynamicwind] Precipitation coupling enabled (pressure -> rain/clouds/radar, wind-advected).");
     }
 

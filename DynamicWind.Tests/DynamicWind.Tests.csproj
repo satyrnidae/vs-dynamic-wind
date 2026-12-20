@@ -20,6 +20,7 @@
     <Compile Include="..\DynamicWind\src\PressureSystem\PressureCell.cs" Link="Linked\PressureCell.cs" />
     <Compile Include="..\DynamicWind\src\WindSystem\WindField.cs" Link="Linked\WindField.cs" />
     <Compile Include="..\DynamicWind\src\Patches\SailboatWindMath.cs" Link="Linked\SailboatWindMath.cs" />
+    <Compile Include="..\DynamicWind\src\Patches\PatchGuard.cs" Link="Linked\PatchGuard.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />

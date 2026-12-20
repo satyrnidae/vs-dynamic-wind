@@ -3,16 +3,13 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using AlgernonsTerrainSampler;
 using DynamicWind.Compat;
-using DynamicWind.Entities;
 using DynamicWind.Network;
 using DynamicWind.Patches;
 using DynamicWind.TerrainSystem;
 using DynamicWind.WindSystem;
 using HarmonyLib;
 using Vintagestory.API.Common;
-using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Server;
-using Vintagestory.GameContent;
 
 namespace DynamicWind;
 
@@ -222,6 +219,7 @@ public class DynamicWindModServer : DynamicWindModCommon
             sapi.Event.OnGetClimate -= OnGetClimate;
             if (tickListenerId != 0) sapi.Event.UnregisterGameTickListener(tickListenerId);
         }
+        if (harmony != null) PatchGuard.Release(harmony.Id);
         harmony?.UnpatchAll("dynamicwind.server");
         DynamicWindRuntime.ServerField = null;
         DynamicWindRuntime.ServerConfig = null;

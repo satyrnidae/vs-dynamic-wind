@@ -93,8 +93,8 @@ public class DynamicWindModClient : DynamicWindModCommon
         // two visible, so the client has to evaluate the same model rather than vanilla's constant.
         SailboatWind.Apply(harmony, Mod.Logger);
         // Gate precipitation by pressure on the client too, so the Doppler radar (which reads the
-        // client's GetPrecipitation) matches the clouds/rain. Idempotent: in singleplayer the server
-        // already patched the shared base method; the static guard makes this a no-op there.
+        // client's GetPrecipitation) matches the clouds/rain. In singleplayer the server already patched the
+        // shared base method, so PatchGuard makes this call a no-op there.
         WeatherCoupling.Apply(harmony, Mod.Logger);
 
         // Optional: fix the locally-installed HUD Clock mod's wind readout (it reads vanilla's raw
@@ -193,6 +193,7 @@ public class DynamicWindModClient : DynamicWindModCommon
             capi.Event.OnGetClimate -= OnGetClimate;
         }
         sailTrimInput = null;
+        if (harmony != null) PatchGuard.Release(harmony.Id);
         harmony?.UnpatchAll("dynamicwind.client");
         DynamicWindRuntime.ClientField = null;
         DynamicWindRuntime.ClientConfig = null;

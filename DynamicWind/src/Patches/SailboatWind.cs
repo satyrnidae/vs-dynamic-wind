@@ -2,7 +2,6 @@ using System;
 using System.Reflection;
 using DynamicWind.Config;
 using DynamicWind.Entities;
-using DynamicWind.Utils;
 using DynamicWind.WindSystem;
 using HarmonyLib;
 using Vintagestory.API.Common;
@@ -38,11 +37,15 @@ internal static partial class SailboatWind
 
     public static void Apply(Harmony harmony, ILogger logger)
     {
+        // Both sides call Apply. In singleplayer they share one process, and a second postfix would square
+        // the thrust factor. The postfix picks its side from the boat, so one attachment serves both.
+        if (!PatchGuard.TryClaim(nameof(SailboatWind), harmony.Id)) return;
         try
         {
             MethodInfo baseTarget = AccessTools.Method(typeof(EntityBoat), "SeatsToMotion");
             if (baseTarget == null)
             {
+                PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
                 logger.Warning("[dynamicwind] EntityBoat.SeatsToMotion not found; sailboats keep vanilla behaviour.");
                 return;
             }
@@ -60,6 +63,7 @@ internal static partial class SailboatWind
         }
         catch (Exception e)
         {
+            PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
             logger.Warning("[dynamicwind] Failed to patch sailboat motion; sailboats keep vanilla behaviour: {0}", e);
         }
     }

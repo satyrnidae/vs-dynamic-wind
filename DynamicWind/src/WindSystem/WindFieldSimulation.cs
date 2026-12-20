@@ -4,7 +4,6 @@ using System.Threading;
 using DynamicWind.Config;
 using DynamicWind.Network;
 using DynamicWind.PressureSystem;
-using DynamicWind.TerrainSystem;
 using DynamicWind.Utils;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
@@ -901,9 +900,13 @@ public class WindFieldSimulation
         Dirty = false;
         lock (field.CellsLock)
         {
+            // Copies, not the live cells. The sim thread mutates the live cells after the lock is released,
+            // while the caller serializes the snapshot or hands it to the singleplayer client.
+            var cells = new PressureCell[field.Cells.Count];
+            for (int i = 0; i < cells.Length; i++) cells[i] = field.Cells[i].Clone();
             return new WindFieldState
             {
-                Cells = field.Cells.ToArray(),
+                Cells = cells,
                 BaseStrength = field.BaseStrength,
                 MeanderAmplitude = field.MeanderAmplitude,
                 CyclonicInflowAngle = field.CyclonicInflowAngle,

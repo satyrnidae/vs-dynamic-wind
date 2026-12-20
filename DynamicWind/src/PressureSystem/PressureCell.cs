@@ -103,5 +103,8 @@ public class PressureCell
     [ProtoIgnore]
     public bool IsLow => Strength > 0f;
 
+    /// <summary>Independent copy. Every field is a value type, so a shallow copy is a full copy.</summary>
+    public PressureCell Clone() => (PressureCell)MemberwiseClone();
+
     #endregion
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using DynamicWind.Patches;
 using DynamicWind.WindSystem;
 using HarmonyLib;
 using Vintagestory.API.Common;
@@ -34,8 +35,6 @@ internal static class ImmersiveBodyTemperatureCompat
 
     private const string ModifiersNamespace = "VS_ImmersiveBodyTemperature.Modifiers";
 
-    private static bool patched;
-
     #region Reflection setup
 
     // Resolved once in Apply, reused by both postfixes.
@@ -48,7 +47,7 @@ internal static class ImmersiveBodyTemperatureCompat
 
     public static void Apply(Harmony harmony, ILogger logger)
     {
-        if (patched) return;
+        if (!PatchGuard.TryClaim(nameof(ImmersiveBodyTemperatureCompat), harmony.Id)) return;
 
         Type? temperatureModifierType = AccessTools.TypeByName(ModifiersNamespace + ".TemperatureModifier");
         Type? humidityModifierType = AccessTools.TypeByName(ModifiersNamespace + ".HumidityModifier");
@@ -67,6 +66,7 @@ internal static class ImmersiveBodyTemperatureCompat
         if (entityGetter == null || temperatureSetter == null || humidityCalc == null || wetnessCalc == null
             || wetnessProp == null || lastWetnessUpdateProp == null || modConfigServerInstanceProp == null || wetnessDrySpeedProp == null)
         {
+            PatchGuard.Unclaim(nameof(ImmersiveBodyTemperatureCompat), harmony.Id);
             logger.Warning("[dynamicwind] Immersive Body Temperature compat targets not found; skipping (mod may have updated internals).");
             return;
         }
@@ -75,7 +75,6 @@ internal static class ImmersiveBodyTemperatureCompat
         harmony.Patch(wetnessCalc,
             prefix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPrefix)),
             postfix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPostfix)));
-        patched = true;
         logger.Notification("[dynamicwind] Immersive Body Temperature compat enabled (humidity -> cooling effectiveness + wetness drying).");
     }
 
