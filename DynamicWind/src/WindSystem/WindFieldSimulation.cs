@@ -175,8 +175,12 @@ public class WindFieldSimulation
     private double lastGameHours;
     private bool initialized;
     private bool loadedPendingReanchor;
-    private volatile bool dirty;
-    public bool Dirty { get => dirty; private set => dirty = value; }
+    private int dirty;
+    private bool Dirty { get => Volatile.Read(ref dirty) != 0; set => Volatile.Write(ref dirty, value ? 1 : 0); }
+
+    /// <summary>Returns the dirty flag and clears it in one atomic step. Only the broadcast path calls it.
+    /// A per-player send or a save must not clear the flag, or other clients miss the change.</summary>
+    public bool TakeDirty() => Interlocked.Exchange(ref dirty, 0) != 0;
 
     // Immutable snapshot of online-player X/Z positions, refreshed once per main-thread tick (see
     // CapturePlayerSnapshot) and read lock-free by the sim thread - the array reference swap is the only
@@ -239,14 +243,30 @@ public class WindFieldSimulation
         simThread = null;
     }
 
+    // A tick that keeps failing logs its full exception once, then one line per this many failures.
+    private const int RepeatedFailureLogInterval = 150; // 150 x SimIntervalMs = 5 real minutes
+
     private void SimLoop()
     {
+        int failures = 0;
         while (running)
         {
-            try { OnTick(); }
+            try
+            {
+                OnTick();
+                if (failures > 0)
+                {
+                    sapi.Logger.Notification("[dynamicwind] Sim tick recovered after {0} failed ticks.", failures);
+                    failures = 0;
+                }
+            }
             catch (Exception e)
             {
-                sapi.Logger.Error("[dynamicwind] Sim tick threw, skipping this tick: {0}", e);
+                failures++;
+                if (failures == 1)
+                    sapi.Logger.Error("[dynamicwind] Sim tick threw, skipping this tick: {0}", e);
+                else if (failures % RepeatedFailureLogInterval == 0)
+                    sapi.Logger.Error("[dynamicwind] Sim tick still failing ({0} ticks in a row): {1}", failures, e.Message);
             }
             Thread.Sleep(SimIntervalMs);
         }
@@ -268,11 +288,15 @@ public class WindFieldSimulation
             // the cap, and slamming strengths to the clamp (exactly the "completely different systems on
             // reload" symptom). Re-anchor to the authoritative current time instead: cells keep their saved
             // positions, treated as current (nothing simulates while the world is unloaded).
-            field.AnchorHours = now;
             // The drift integral carries its own clock, so it needs the same treatment: leaving it at the
             // saved timestamp would make CloudDriftAt extrapolate across the entire offline gap and jump
             // the precipitation texture thousands of blocks on the first frame after a load.
-            field.CloudDriftHours = now;
+            // Snapshot reads both values under the lock on the main thread, so write them under it too.
+            lock (field.CellsLock)
+            {
+                field.AnchorHours = now;
+                field.CloudDriftHours = now;
+            }
             lastGameHours = now;
             initialized = true;
             loadedPendingReanchor = false;
@@ -281,8 +305,11 @@ public class WindFieldSimulation
         if (!initialized)
         {
             lastGameHours = now;
-            field.AnchorHours = now;
-            field.CloudDriftHours = now;
+            lock (field.CellsLock)
+            {
+                field.AnchorHours = now;
+                field.CloudDriftHours = now;
+            }
             initialized = true;
             return;
         }
@@ -301,8 +328,11 @@ public class WindFieldSimulation
             // same "teleporting on reload" failure loadedPendingReanchor exists to avoid, just for an
             // empty-server gap instead of a save/load gap. Cells keep their frozen X/Z; only the anchor
             // moves, so nothing actually appears to move until the sim resumes.
-            lock (field.CellsLock) { field.AnchorHours = now; }
-            field.CloudDriftHours = now; // same reasoning as the reload re-anchor above
+            lock (field.CellsLock)
+            {
+                field.AnchorHours = now;
+                field.CloudDriftHours = now; // same reasoning as the reload re-anchor above
+            }
             return;
         }
 
@@ -330,21 +360,32 @@ public class WindFieldSimulation
     /// </summary>
     private void UpdateSeasonalBias()
     {
-        if (field.SeasonalBiasMaxAngle <= 0) { field.SeasonalBiasZ = 0; return; }
-        try
+        double bias = 0;
+        if (field.SeasonalBiasMaxAngle > 0)
         {
-            var refPos = new BlockPos(sapi.WorldManager.MapSizeX / 2, sapi.World.SeaLevel, sapi.WorldManager.MapSizeZ / 2, 0);
-            float seasonRel = sapi.World.Calendar.GetSeasonRel(refPos);
-            EnumHemisphere hemi = sapi.World.Calendar.GetHemisphere(refPos);
-            double summerness = Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel)); // +1 midsummer, -1 midwinter
-            double polewardZdir = hemi == EnumHemisphere.South ? 1.0 : -1.0;            // N pole = -Z, S pole = +Z
-            field.SeasonalBiasZ = polewardZdir * summerness;
+            try
+            {
+                var refPos = new BlockPos(sapi.WorldManager.MapSizeX / 2, sapi.World.SeaLevel, sapi.WorldManager.MapSizeZ / 2, 0);
+                float seasonRel = sapi.World.Calendar.GetSeasonRel(refPos);
+                EnumHemisphere hemi = sapi.World.Calendar.GetHemisphere(refPos);
+                double summerness = Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel)); // +1 midsummer, -1 midwinter
+                double polewardZdir = hemi == EnumHemisphere.South ? 1.0 : -1.0;            // N pole = -Z, S pole = +Z
+                bias = polewardZdir * summerness;
+            }
+            catch (Exception e)
+            {
+                // Hemisphere/season not ready yet - no bias. This runs every tick, so log only the first failure.
+                if (!seasonalBiasFailureLogged)
+                {
+                    seasonalBiasFailureLogged = true;
+                    sapi.Logger.Debug("[dynamicwind] Seasonal bias unavailable, using 0 until the calendar is ready: {0}", e.Message);
+                }
+            }
         }
-        catch
-        {
-            field.SeasonalBiasZ = 0; // hemisphere/season not ready yet - no bias
-        }
+        lock (field.CellsLock) { field.SeasonalBiasZ = bias; }
     }
+
+    private bool seasonalBiasFailureLogged;
 
     // Cloud-texture drift. Blocks per game-hour per unit of wind magnitude - the speed vanilla's
     // precipitation noise is dragged across the world. Matched to AdvectionSpeed's scale (cells and the
@@ -373,11 +414,15 @@ public class WindFieldSimulation
         double angle = meander + field.SeasonalBiasMaxAngle * field.SeasonalBiasZ;
         double speed = field.BaseStrength * CloudDriftSpeed;
 
-        field.CloudDriftVelX = Math.Cos(angle) * speed;
-        field.CloudDriftVelZ = Math.Sin(angle) * speed;
-        field.CloudDriftX += field.CloudDriftVelX * dGameHours;
-        field.CloudDriftZ += field.CloudDriftVelZ * dGameHours;
-        field.CloudDriftHours = now;
+        // Snapshot reads the drift fields under the lock, so it never sees a half-updated set.
+        lock (field.CellsLock)
+        {
+            field.CloudDriftVelX = Math.Cos(angle) * speed;
+            field.CloudDriftVelZ = Math.Sin(angle) * speed;
+            field.CloudDriftX += field.CloudDriftVelX * dGameHours;
+            field.CloudDriftZ += field.CloudDriftVelZ * dGameHours;
+            field.CloudDriftHours = now;
+        }
         Dirty = true;
     }
 
@@ -617,31 +662,54 @@ public class WindFieldSimulation
     private void ApplyWeatherFeedback(double now, double dGameHours)
     {
         if (dGameHours <= 0) return;
+
+        // Copy the cells and their current positions under the lock, then sample the climate with the lock
+        // released. GetClimateAt runs other mods' climate hooks and loads world data, so the main thread
+        // must not wait on CellsLock for that time.
+        PressureCell[] cells;
+        int[] xs, zs;
         lock (field.CellsLock)
         {
             int n = field.Cells.Count;
             if (n == 0) return;
-
-            int y = sapi.World.SeaLevel;
-            double totalDays = sapi.World.Calendar.TotalDays;
+            cells = field.Cells.ToArray();
+            xs = new int[n];
+            zs = new int[n];
             double elapsed = now - field.AnchorHours;
-            var pos = new BlockPos(0, y, 0, 0);
-
             for (int i = 0; i < n; i++)
             {
-                PressureCell c = field.Cells[i];
-                pos.X = (int)(c.X + c.VelX * elapsed);
-                pos.Z = (int)(c.Z + c.VelZ * elapsed);
-                ClimateCondition cc = sapi.World.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.NowValues, totalDays);
-                if (cc == null) continue;
+                xs[i] = (int)(cells[i].X + cells[i].VelX * elapsed);
+                zs[i] = (int)(cells[i].Z + cells[i].VelZ * elapsed);
+            }
+        }
 
-                double cloud = GameMath.Clamp(cc.RainCloudOverlay, 0f, 1f);
-                double precip = GameMath.Clamp(cc.Rainfall, 0f, 1f);
-                // Clear (cloud below threshold) -> negative (toward high); cloudy -> positive (toward low);
-                // storms add a strong extra low-ward push (storms deepen the low that's producing them).
-                double forcing = (cloud - ClearCloudThreshold) + StormForcingGain * precip;
+        double totalDays = sapi.World.Calendar.TotalDays;
+        var pos = new BlockPos(0, sapi.World.SeaLevel, 0, 0);
+        var forcing = new double[cells.Length];
+        var sampled = new bool[cells.Length];
+        for (int i = 0; i < cells.Length; i++)
+        {
+            pos.X = xs[i];
+            pos.Z = zs[i];
+            ClimateCondition cc = sapi.World.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.NowValues, totalDays);
+            if (cc == null) continue;
 
-                c.Strength += (float)(WeatherPressureCoupling * forcing * dGameHours);
+            double cloud = GameMath.Clamp(cc.RainCloudOverlay, 0f, 1f);
+            double precip = GameMath.Clamp(cc.Rainfall, 0f, 1f);
+            // Clear (cloud below threshold) -> negative (toward high); cloudy -> positive (toward low);
+            // storms add a strong extra low-ward push (storms deepen the low that's producing them).
+            forcing[i] = (cloud - ClearCloudThreshold) + StormForcingGain * precip;
+            sampled[i] = true;
+        }
+
+        // A cell that left the list in the meantime gets a harmless write to an object that nothing reads.
+        lock (field.CellsLock)
+        {
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (!sampled[i]) continue;
+                PressureCell c = cells[i];
+                c.Strength += (float)(WeatherPressureCoupling * forcing[i] * dGameHours);
                 if (c.Strength > MaxStrength) c.Strength = (float)MaxStrength;
                 else if (c.Strength < -MaxStrength) c.Strength = -(float)MaxStrength;
             }
@@ -726,8 +794,9 @@ public class WindFieldSimulation
         lock (field.CellsLock) { if (field.Cells.Count >= config.MaxActiveCells) return; }
         // Expected count scales with elapsed GAME time, so pressure systems evolve on the world clock -
         // and speed up while a player sleeps (the calendar fast-forwards, giving larger dGameHours per tick).
-        SpawnExpected(now, LowSpawnRatePerDay / 24.0 * dGameHours, isLow: true);
-        SpawnExpected(now, HighSpawnRatePerDay / 24.0 * dGameHours, isLow: false);
+        double hoursPerDay = sapi.World.Calendar.HoursPerDay;
+        SpawnExpected(now, LowSpawnRatePerDay / hoursPerDay * dGameHours, isLow: true);
+        SpawnExpected(now, HighSpawnRatePerDay / hoursPerDay * dGameHours, isLow: false);
     }
 
     /// <summary>Spawn roughly <paramref name="expected"/> cells: the whole part plus a fractional chance.</summary>
@@ -867,7 +936,11 @@ public class WindFieldSimulation
             float seasonRel = sapi.World.Calendar.GetSeasonRel(pos); // hemisphere-aware
             seasonWarmth = Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel)); // +1 that hemisphere's midsummer, -1 midwinter
         }
-        catch { /* hemisphere/season not ready yet - treat as neutral */ }
+        catch (Exception e)
+        {
+            // Hemisphere/season not ready yet - treat as neutral. Spawns are rare, so each failure logs.
+            sapi.Logger.Debug("[dynamicwind] Season unavailable for air-mass temperature, using neutral: {0}", e.Message);
+        }
 
         double jitter = (rand.NextDouble() * 2.0 - 1.0) * AirMassJitter;
         double t = -AirMassLatitudeWeight * poleward + AirMassSeasonWeight * seasonWarmth + jitter;
@@ -897,7 +970,6 @@ public class WindFieldSimulation
 
     public WindFieldState Snapshot()
     {
-        Dirty = false;
         lock (field.CellsLock)
         {
             // Copies, not the live cells. The sim thread mutates the live cells after the lock is released,

@@ -110,7 +110,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         // them itself for the overlay; precipitation is coupled directly at GetRainCloudness (see
         // WeatherCoupling), so the server no longer needs to compute fronts here.
         bool heartbeat = now - lastBroadcastHours > 0.25; // ~ every 15 game-minutes
-        if (sim.Dirty || heartbeat)
+        if (sim.TakeDirty() || heartbeat)
         {
             lastBroadcastHours = now;
             ServerChannel.BroadcastPacket(sim.Snapshot());
@@ -199,7 +199,12 @@ public class DynamicWindModServer : DynamicWindModCommon
         Config.Validate();
         ApplyConfigToField();
         DynamicWindRuntime.ServerConfig = Config;
-        try { sapi.StoreModConfig(Config, ConfigFileName); } catch { /* logged elsewhere */ }
+        try { sapi.StoreModConfig(Config, ConfigFileName); }
+        catch (Exception e)
+        {
+            // The new config still applies and broadcasts. Only the file on disk keeps its old values.
+            Mod.Logger.Error("[dynamicwind] Could not store the updated config file: {0}", e);
+        }
 
         ServerChannel.BroadcastPacket(Config);
         Mod.Logger.Notification("[dynamicwind] Config updated by {0} and broadcast to all clients.", fromPlayer.PlayerName);

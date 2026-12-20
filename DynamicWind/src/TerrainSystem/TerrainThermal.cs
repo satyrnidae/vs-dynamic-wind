@@ -66,7 +66,7 @@ internal static class TerrainThermal
 
         // Land: dry, sun-exposed ground heats most; wet/forested less. Warmer + sunnier = warmer anomaly.
         pos.Y = terrainY;
-        ClimateCondition cc = world.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.NowValues, totalHours / 24.0);
+        ClimateCondition cc = world.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.NowValues, totalHours / world.Calendar.HoursPerDay);
         if (cc == null) return 0.0;
 
         double aridity = 1.0 - GameMath.Clamp(cc.Rainfall, 0f, 1f);
@@ -81,8 +81,9 @@ internal static class TerrainThermal
     /// <summary>0 at night, peaks at ~solar noon (sine over the daylight half).</summary>
     private static double DiurnalFactor(IWorldAccessor world)
     {
-        double hour = world.Calendar.HourOfDay; // 0..24
-        double s = Math.Sin((hour - 6.0) / 12.0 * Math.PI);
+        // Fraction of the day, so a world config with a day length other than 24 hours keeps noon at the peak.
+        double dayFrac = world.Calendar.HourOfDay / world.Calendar.HoursPerDay; // 0..1
+        double s = Math.Sin((dayFrac - 0.25) * 2.0 * Math.PI);
         return s < 0 ? 0 : s;
     }
 
@@ -93,17 +94,29 @@ internal static class TerrainThermal
     /// callers pass in their own shared <see cref="BlockPos"/> and still need it unchanged afterward.</summary>
     private static double SeasonWarmthAt(IWorldAccessor world, BlockPos pos)
     {
+        int savedY = pos.Y;
         try
         {
-            int savedY = pos.Y;
             pos.Y = world.SeaLevel;
             float seasonRel = world.Calendar.GetSeasonRel(pos);
-            pos.Y = savedY;
             return Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel));
         }
-        catch
+        catch (Exception e)
         {
-            return 0.0; // season/hemisphere not ready yet - neutral (no seasonal water-sign bias)
+            // Season/hemisphere not ready yet - neutral (no seasonal water-sign bias). This is a hot path, so
+            // log only the first failure.
+            if (!seasonFailureLogged)
+            {
+                seasonFailureLogged = true;
+                world.Logger.Debug("[dynamicwind] Season unavailable for terrain thermal, using neutral: {0}", e.Message);
+            }
+            return 0.0;
+        }
+        finally
+        {
+            pos.Y = savedY;
         }
     }
+
+    private static bool seasonFailureLogged;
 }

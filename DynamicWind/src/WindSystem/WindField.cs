@@ -463,27 +463,28 @@ public class WindField
             // the sea breeze is exactly the ever-present terrain contribution that must not count as
             // "front" wind (see the one-pass WindAt overload and DynamicWindModCommon.ComputeWindSpeed).
             if (wantCellsOnlyMagnitude) cellsOnlyPreOroMagnitude = Math.Sqrt(wx * wx + wz * wz);
+        }
 
-            // 4. Sea breeze / land breeze - a thermally DIRECT circulation, driven straight off the terrain
-            // temperature field rather than through a terrain-pinned pressure baseline: surface air flows
-            // toward warmer air (into the thermal low), i.e. UP the temperature gradient. Warm-season
-            // daytime coast -> water is cooler -> flow runs inland (sea breeze); at night, and through the
-            // cold season, TerrainThermal's sign flips and this reverses into a land breeze for free.
-            // The gradient is normalised by TerrainThermal.Amplitude so the gain stays meaningful if that
-            // field's deg C scale is retuned.
-            if (includeTerrainGradient && SeaBreezeStrength > 0 && TerrainTempFunc != null)
-            {
-                double d = SeaBreezeSampleDist;
-                double inv = 1.0 / (2 * d * TerrainSystem.TerrainThermal.Amplitude);
-                double tgx = (TerrainTempFunc(x + d, z, totalHours) - TerrainTempFunc(x - d, z, totalHours)) * inv;
-                double tgz = (TerrainTempFunc(x, z + d, totalHours) - TerrainTempFunc(x, z - d, totalHours)) * inv;
-                double bwx = SeaBreezeStrength * SeaBreezeGain * tgx;
-                double bwz = SeaBreezeStrength * SeaBreezeGain * tgz;
-                double bm = Math.Sqrt(bwx * bwx + bwz * bwz);
-                if (bm > SeaBreezeMaxWind) { double s = SeaBreezeMaxWind / bm; bwx *= s; bwz *= s; }
-                wx += bwx;
-                wz += bwz;
-            }
+        // 4. Sea breeze / land breeze - a thermally DIRECT circulation, driven straight off the terrain
+        // temperature field rather than through a terrain-pinned pressure baseline: surface air flows
+        // toward warmer air (into the thermal low), i.e. UP the temperature gradient. Warm-season
+        // daytime coast -> water is cooler -> flow runs inland (sea breeze); at night, and through the
+        // cold season, TerrainThermal's sign flips and this reverses into a land breeze for free.
+        // The gradient is normalised by TerrainThermal.Amplitude so the gain stays meaningful if that
+        // field's deg C scale is retuned. It reads the world through TerrainTempFunc and does not touch
+        // Cells, so it runs outside the lock.
+        if (includeTerrainGradient && SeaBreezeStrength > 0 && TerrainTempFunc != null)
+        {
+            double d = SeaBreezeSampleDist;
+            double inv = 1.0 / (2 * d * TerrainSystem.TerrainThermal.Amplitude);
+            double tgx = (TerrainTempFunc(x + d, z, totalHours) - TerrainTempFunc(x - d, z, totalHours)) * inv;
+            double tgz = (TerrainTempFunc(x, z + d, totalHours) - TerrainTempFunc(x, z - d, totalHours)) * inv;
+            double bwx = SeaBreezeStrength * SeaBreezeGain * tgx;
+            double bwz = SeaBreezeStrength * SeaBreezeGain * tgz;
+            double bm = Math.Sqrt(bwx * bwx + bwz * bwz);
+            if (bm > SeaBreezeMaxWind) { double s = SeaBreezeMaxWind / bm; bwx *= s; bwz *= s; }
+            wx += bwx;
+            wz += bwz;
         }
 
         // 5. Orographic interaction with terrain - doesn't touch Cells, so runs outside the lock.
