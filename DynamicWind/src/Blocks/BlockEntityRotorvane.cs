@@ -1,5 +1,6 @@
 // Block entity for the rotorvane: a weathervane whose rotating part carries a 12-bladed spinner.
 
+using DynamicWind.Config;
 using System;
 using System.Text;
 using DynamicWind.Client.Render;
@@ -33,18 +34,19 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
     // of the mesh and renderer matrices. The local origin alone would spin the fan near a block corner.
     private static readonly Vec3f SpinnerPivot = new(13.375f / 16f, 12.15f / 16f, 8f / 16f);
 
-    private const float MaxVolume = 0.25f; // The sound asset targets 100% wind speed at full volume.
-    private const float MinPitch = 0.6f;
-    private const float MaxPitch = 1.4f;
-    private const int SoundUpdateMs = 150;
+    // The sound asset targets 100% wind speed at full volume.
+    private static float MaxVolume => MagicNumbers.Current.Client.Vanes.RotorvaneMaxVolume;
+    private static float MinPitch => MagicNumbers.Current.Client.Vanes.RotorvaneMinPitch;
+    private static float MaxPitch => MagicNumbers.Current.Client.Vanes.RotorvaneMaxPitch;
+    private static int SoundUpdateMs => MagicNumbers.Current.Client.Vanes.RotorvaneSoundUpdateMs;
 
-    // This was a DynamicWindConfig setting and is now a fixed constant (see the class remarks of DynamicWindConfig).
-    private const float RotorvaneSpeedMult = 24f;
+    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
+    private static float RotorvaneSpeedMult => MagicNumbers.Current.Client.Vanes.RotorvaneSpeedMult;
     // The raw wind speed changes noisily from tick to tick, especially in gusts. GetDirectionalMod also
     // changes, because it depends on the yaw of the swinging assembly. The pitch and the volume therefore
     // ease toward the target and do not snap, so the whirring sound does not warble.
-    private const float PitchEaseRatePerSecond = 2f;
-    private const float VolumeEaseRatePerSecond = 2f;
+    private static float PitchEaseRatePerSecond => MagicNumbers.Current.Client.Vanes.RotorvanePitchEaseRatePerSecond;
+    private static float VolumeEaseRatePerSecond => MagicNumbers.Current.Client.Vanes.RotorvaneVolumeEaseRatePerSecond;
 
     private ILoadedSound? sound;
     private ICoreClientAPI? capi;

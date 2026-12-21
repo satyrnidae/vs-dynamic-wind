@@ -61,13 +61,14 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     // grid instead (see FrontComputer.BuildFrontLineViaOverlap). Isobars must cover possibly huge, mostly
     // empty areas at a low cost. The grid coarsens like the grid of DopplerRadarMapLayer. It has a fixed base
     // step, doubled whenever the visible area would exceed the cell budget, so resolution drops at far zoom.
-    private const double IsobarGridBaseStep = 512.0;
-    private const int IsobarGridMaxCells = 4000;
+    private static double IsobarGridBaseStep => MagicNumbers.Current.Client.Isobars.GridBaseStep;
+    private static int IsobarGridMaxCells => MagicNumbers.Current.Client.Isobars.GridMaxCells;
     // The isobar step is a fixed absolute pressure value, as on a real chart (see the remarks below).
-    private const double IsobarStep = 0.2;
-    private const int IsobarMaxRings = 12;    // A safety cap for a cell near maximum strength.
+    private static double IsobarStep => MagicNumbers.Current.Client.Isobars.Step;
+    // A safety cap for a cell near maximum strength.
+    private static int IsobarMaxRings => MagicNumbers.Current.Client.Isobars.MaxRings;
 
-    private DynamicWindConfig? cfg;
+    private DynamicWindClientConfig? cfg;
     private ICoreClientAPI? capi;
     private MeshRef? quad;
     private MeshRef? triMesh;

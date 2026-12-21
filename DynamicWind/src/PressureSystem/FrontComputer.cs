@@ -1,5 +1,6 @@
 // Computes pressure markers and weather front lines from the pressure cells, for the front map layer.
 
+using DynamicWind.Config;
 using System;
 using System.Collections.Generic;
 using DynamicWind.Utils;
@@ -84,8 +85,9 @@ public static class FrontComputer
 {
     #region Constants
 
-    private const float MarkerMinStrength = 0.15f; // The lowest |strength| that gets a marker and fronts.
-    private const double StationarySpeed = WindField.StationarySpeed;
+    // The lowest |strength| that gets a marker and fronts.
+    private static float MarkerMinStrength => MagicNumbers.Current.Client.FrontMap.MarkerMinStrength;
+    private static double StationarySpeed => MagicNumbers.Current.Shared.WindField.StationarySpeed;
 
     // Warm and cold front tracing. The line traces the elliptical boundary of the pressure cell across a wide
     // angular span. The span centers on the bias direction. That is the travel heading for warm and cold
@@ -95,8 +97,10 @@ public static class FrontComputer
     // Two earlier approaches failed. An explicit Bezier join to a neighboring low could self-intersect or
     // collapse when systems sat close together. A free march with pressure gradient deflection and a sine
     // "wobble" read as jagged noise when cells grew to synoptic scale. This elliptical contour replaced both.
-    private const double ArcHalfAngle = 50.0 * Math.PI / 180.0; // The half-span of the leading edge arc.
-    private const int ArcStepCount = 24;                        // Arc sample steps (ArcStepCount+1 points).
+    // The half-span of the leading edge arc.
+    private static double ArcHalfAngle => MagicNumbers.Current.Client.FrontMap.ArcHalfAngleDeg * Math.PI / 180.0;
+    // Arc sample steps (ArcStepCount+1 points).
+    private static int ArcStepCount => MagicNumbers.Current.Client.FrontMap.ArcStepCount;
 
     // Overlap fallback. The single-cell analytic arc above ignores the pressure of every other cell. It is
     // exact when systems are isolated. It is wrong when two footprints overlap, because the real combined
@@ -104,23 +108,29 @@ public static class FrontComputer
     // (WindField.CellPressureAt, summed over every cell) with marching squares (see BuildFrontLine and
     // BuildFrontLineViaOverlap). Isolated systems are the common case, because MaxActiveCells is low and the
     // spawn logic keeps new cells apart. This path runs only when an overlap occurs.
-    private const double OverlapDistanceFactor = 1.3;   // The overlap threshold, times (radius_i + radius_j).
-    private const int OverlapGridResolution = 64;        // Grid divisions along the longer axis of the sampled box.
-    private const int OverlapGridMaxCells = 6000;        // A safety cap on the total number of grid points.
-    private const double OverlapBoxMarginFactor = 1.5;   // The minimum box margin around a lone cell, times its radius.
+    // The overlap threshold, times (radius_i + radius_j).
+    private static double OverlapDistanceFactor => MagicNumbers.Current.Client.FrontMap.OverlapDistanceFactor;
+    // Grid divisions along the longer axis of the sampled box.
+    private static int OverlapGridResolution => MagicNumbers.Current.Client.FrontMap.OverlapGridResolution;
+    // A safety cap on the total number of grid points.
+    private static int OverlapGridMaxCells => MagicNumbers.Current.Client.FrontMap.OverlapGridMaxCells;
+    // The minimum box margin around a lone cell, times its radius.
+    private static double OverlapBoxMarginFactor => MagicNumbers.Current.Client.FrontMap.OverlapBoxMarginFactor;
     // The traced contour sits at radius x reach, and reach grows to MaxFrontReach (3), so the box must grow
     // with it. A fixed 1.5x margin left the target contour outside the box for any front past reach 1.5,
     // which is about 6 game hours of growth. The trace then fell back to the analytic arc with no message,
     // after it paid for the full grid sample.
-    private const double OverlapBoxReachPad = 0.5;       // Added to reach, times the radius, for the box half-extent.
+    // Added to reach, times the radius, for the box half-extent.
+    private static double OverlapBoxReachPad => MagicNumbers.Current.Client.FrontMap.OverlapBoxReachPad;
     // The trace drops segments farther from the center than this value times the radius.
-    private const double OverlapWedgeMaxDistFactor = 3.0;
+    private static double OverlapWedgeMaxDistFactor => MagicNumbers.Current.Client.FrontMap.OverlapWedgeMaxDistFactor;
     // The endpoint merge tolerance for chaining. MarchingSquares.Trace emits exactly coincident endpoints for
     // the segments of one contour, so this tolerance only absorbs floating-point error. A large fraction of
     // the grid step would weld endpoints of two separate branches through one ambiguous saddle cell. Such a
     // saddle forms in the pinch between two overlapping systems. The result would be a false stroke across
     // the saddle, with pips along it.
-    private const double OverlapChainMergeStepFactor = 1e-3; // Times the grid step.
+    // Times the grid step.
+    private static double OverlapChainMergeStepFactor => MagicNumbers.Current.Client.FrontMap.OverlapChainMergeStepFactor;
 
     #endregion
 

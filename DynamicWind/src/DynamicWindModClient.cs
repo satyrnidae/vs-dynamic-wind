@@ -1,5 +1,7 @@
 // Client mod system: mirrors the server config and wind field, and applies the client patches and map layers.
 
+using System;
+using System.Collections.Generic;
 using DynamicWind.Client;
 using DynamicWind.Client.MapLayers;
 using DynamicWind.Client.Patches;
@@ -44,11 +46,36 @@ public class DynamicWindModClient : DynamicWindModCommon
 
     public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
 
+    /// <summary>The settings of the local player, from <see cref="ConfigPaths.ClientConfig"/>.</summary>
+    public DynamicWindClientConfig ClientConfig { get; private set; } = new();
+
+    public override void Start(ICoreAPI api)
+    {
+        base.Start(api);
+        LoadClientConfig(api);
+    }
+
+    private void LoadClientConfig(ICoreAPI api)
+    {
+        try
+        {
+            ClientConfig = api.LoadModConfig<DynamicWindClientConfig>(ConfigPaths.ClientConfig) ?? new DynamicWindClientConfig();
+        }
+        catch (Exception e)
+        {
+            Mod.Logger.Error("[dynamicwind] Failed to load the client config, using defaults: {0}", e);
+            ClientConfig = new DynamicWindClientConfig();
+        }
+        try { api.StoreModConfig(ClientConfig, ConfigPaths.ClientConfig); }
+        catch (Exception e) { Mod.Logger.Warning("[dynamicwind] Failed to store the client config: {0}", e); }
+    }
+
     public override void StartClientSide(ICoreClientAPI api)
     {
         capi = api;
         DynamicWindRuntime.ClientField = Field;
-        DynamicWindRuntime.ClientConfig = Config;
+        DynamicWindRuntime.ClientSyncedConfig = Config;
+        DynamicWindRuntime.ClientConfig = ClientConfig;
         DynamicWindRuntime.ClientModSystem = this;
         api.Event.LevelFinalize += () => SetupWorldGeometry(api);
 
@@ -84,6 +111,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         ClientChannel.SetMessageHandler<DynamicWindConfig>(OnConfigReceived);
         ClientChannel.SetMessageHandler<WindFieldState>(OnStateReceived);
         ClientChannel.SetMessageHandler<TerrainGridPacket>(OnTerrainGridReceived);
+        ClientChannel.SetMessageHandler<MagicNumbersPacket>(OnMagicNumbersReceived);
 
         // Sail trim diagnostics (".dwind sail" and ".dwind sailgraph"). Trim input comes from Ctrl+A/D
         // (SailboatWind.HandleCtrlTrim), read from the synced EntityControls, so no client input needs a connection
@@ -107,7 +135,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         if (api.ModLoader.IsModEnabled(HudClockWindPatch.HudClockModId))
         {
             HudClockWindPatch.Apply(harmony, api, Mod.Logger);
-            // The patch reads Config.HumidityHudClockLineEnabled live, so it is not a gate here. It is a
+            // The patch reads ClientConfig.HumidityHudClockLineEnabled live, so it is not a gate here. It is a
             // client-only setting that the player can change without a restart.
             HudClockHumidityPatch.Apply(harmony, api, Mod.Logger);
         }
@@ -134,7 +162,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         // failure (see DynamicWindConfigLib).
         if (api.ModLoader.IsModEnabled(DynamicWindConfigLib.ConfigLibModId))
         {
-            DynamicWindConfigLib.TryRegister(api, Config, OnConfigEditedLocally, ApplyConfigToField, Mod.Logger);
+            DynamicWindConfigLib.TryRegister(api, Config, ClientConfig, OnConfigEditedLocally, ApplyConfigToField, Mod.Logger);
         }
     }
 
@@ -149,8 +177,22 @@ public class DynamicWindModClient : DynamicWindModCommon
         ApplyConfigToField();
     }
 
-    // Sets BaseStrength, MeanderAmplitude, CyclonicInflowAngle and SeasonalBiasZ. ApplyConfigToField sets
-    // only other fields, so the order of the config and state packets does not matter.
+    /// <summary>Replaces the local shared magic numbers with the copy of the server. The client keeps its own
+    /// client section. The client validates the copy too, so a modified server cannot send values that crash
+    /// the client.</summary>
+    private void OnMagicNumbersReceived(MagicNumbersPacket packet)
+    {
+        if (packet?.Shared == null) return;
+        var warnings = new List<string>();
+        MagicNumbers next = MagicNumbers.Current.WithShared(packet.Shared);
+        next.Validate(warnings);
+        foreach (string w in warnings) Mod.Logger.Warning("[dynamicwind] Server magic numbers: {0}", w);
+        MagicNumbers.Current = next;
+        ApplyConfigToField();
+    }
+
+    // Sets SeasonalBiasZ and the cloud drift. ApplyConfigToField sets only other fields, so the order of the
+    // config and state packets does not matter.
     private void OnStateReceived(WindFieldState s)
     {
         if (s?.Cells == null) return;
@@ -163,9 +205,6 @@ public class DynamicWindModClient : DynamicWindModCommon
             Field.Cells.AddRange(s.Cells);
             Field.AnchorHours = s.TotalHoursAnchor;
         }
-        Field.BaseStrength = s.BaseStrength;
-        Field.MeanderAmplitude = s.MeanderAmplitude;
-        Field.CyclonicInflowAngle = s.CyclonicInflowAngle;
         Field.SeasonalBiasZ = s.SeasonalBiasZ;
         // The cloud drift arrives relative to the same anchor as the cells (see WindFieldSimulation.Snapshot).
         // The client extrapolates it from there, as it extrapolates cell positions.
@@ -201,6 +240,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         if (harmony != null) PatchGuard.Release(harmony.Id);
         harmony?.UnpatchAll("dynamicwind.client");
         DynamicWindRuntime.ClientField = null;
+        DynamicWindRuntime.ClientSyncedConfig = null;
         DynamicWindRuntime.ClientConfig = null;
         DynamicWindRuntime.ClientModSystem = null;
     }

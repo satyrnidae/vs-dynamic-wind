@@ -1,5 +1,6 @@
 // Client renderer for the rotorvane: turns the vane to the wind and spins the hub.
 
+using DynamicWind.Config;
 using System;
 using DynamicWind.Blocks;
 using Vintagestory.API.Client;
@@ -18,7 +19,7 @@ namespace DynamicWind.Client.Render;
 public class RotorvaneRenderer : VaneRendererBase
 {
     // The spin rate eases and does not snap, so gusty wind readings do not make the spinner jerk.
-    private const float SpinSpeedEaseRatePerSecond = 2f;
+    private static float SpinSpeedEaseRatePerSecond => MagicNumbers.Current.Client.Vanes.RotorvaneSpinEaseRatePerSecond;
 
     private readonly BlockEntityRotorvane be;
     private readonly Vec3f spinnerPivot;

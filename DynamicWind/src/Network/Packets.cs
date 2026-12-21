@@ -1,4 +1,4 @@
-// Network packets of the mod: wind field state, config update request and terrain height grid.
+// Network packets of the mod: wind field state, config update request, terrain height grid and magic numbers.
 
 using DynamicWind.Config;
 using DynamicWind.PressureSystem;
@@ -8,17 +8,15 @@ using ProtoBuf;
 namespace DynamicWind.Network;
 
 /// <summary>
-/// Server-to-client broadcast of the authoritative wind field. It holds the pressure cell list, the base
-/// field parameters and the server calendar time at send. Each client builds its local
+/// Server-to-client broadcast of the authoritative wind field. It holds the pressure cell list, the seasonal
+/// bias, the cloud drift and the server calendar time at send. The base jetstream parameters come from
+/// <see cref="MagicNumbersPacket"/>. Each client builds its local
 /// <see cref="WindField"/> again from this packet and extrapolates cell positions with its own clock.
 /// </summary>
 [ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
 public class WindFieldState
 {
     public PressureCell[] Cells = System.Array.Empty<PressureCell>();
-    public double BaseStrength;
-    public double MeanderAmplitude;
-    public double CyclonicInflowAngle;
     /// <summary>The seasonal N/S jetstream bias factor in [-1, 1] (see <see
     /// cref="WindField.SeasonalBiasZ"/>).</summary>
     public double SeasonalBiasZ;
@@ -63,4 +61,16 @@ public class TerrainGridPacket
     public int Width;
     public int Height;
     public byte[] Packed = System.Array.Empty<byte>();
+}
+
+/// <summary>
+/// Server-to-client copy of the shared magic numbers (see <see cref="MagicNumbers.SharedSection"/>). The
+/// server sends it to each player on join, before the config and the first <see cref="WindFieldState"/>.
+/// The client validates it and replaces its own shared section. The server and client sections never go
+/// over the network.
+/// </summary>
+[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+public class MagicNumbersPacket
+{
+    public MagicNumbers.SharedSection Shared = new();
 }

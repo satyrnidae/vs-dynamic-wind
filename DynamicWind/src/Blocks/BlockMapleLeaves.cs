@@ -1,5 +1,6 @@
 // Maple leaf block that drops a samara (maple seed) for the wind to carry.
 
+using DynamicWind.Config;
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
@@ -26,15 +27,21 @@ namespace DynamicWind.Blocks;
 /// </summary>
 public class BlockMapleLeaves : BlockLeaves
 {
-    private const double DropChancePerTick = 0.0001;
-    private const double CooldownHours = 1.0;
-    private const double MinWindSpeed = 0.1;
+    private static double DropChancePerTick => MagicNumbers.Current.Server.MapleLeaves.DropChancePerTick;
+    private static double CooldownHours => MagicNumbers.Current.Server.MapleLeaves.CooldownHours;
+    private static double MinWindSpeed => MagicNumbers.Current.Server.MapleLeaves.MinWindSpeed;
 
     // Season windows in GetSeasonRel (0..1). In the north, seasonRel == YearRel, so Month = ceil(seasonRel*12).
     // The windows match the requested calendar months. The engine offsets the south by half a year.
-    private const float MapleStart = 0.62f, MapleEnd = 0.835f;                // Late summer to end of October.
-    private const float CrimsonSpringStart = 0.37f, CrimsonSpringEnd = 0.45f; // Mid-May to early June.
-    private const float CrimsonFallStart = 0.62f, CrimsonFallEnd = 0.78f;     // Late August to early October.
+    // Late summer to end of October.
+    private static float MapleStart => MagicNumbers.Current.Server.MapleLeaves.MapleStart;
+    private static float MapleEnd => MagicNumbers.Current.Server.MapleLeaves.MapleEnd;
+    // Mid-May to early June.
+    private static float CrimsonSpringStart => MagicNumbers.Current.Server.MapleLeaves.CrimsonSpringStart;
+    private static float CrimsonSpringEnd => MagicNumbers.Current.Server.MapleLeaves.CrimsonSpringEnd;
+    // Late August to early October.
+    private static float CrimsonFallStart => MagicNumbers.Current.Server.MapleLeaves.CrimsonFallStart;
+    private static float CrimsonFallEnd => MagicNumbers.Current.Server.MapleLeaves.CrimsonFallEnd;
 
     // Marker that the random tick passes, so that OnServerGameTick can tell the seed drop check from decay.
     // It is a boxed string, as in the "melt" marker convention of vanilla BlockLeaves, and not a bare

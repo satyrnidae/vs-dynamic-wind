@@ -1,5 +1,6 @@
 // Turn rate for the vane renderers. A vane turns slowly in light wind and quickly in strong wind.
 
+using DynamicWind.Config;
 using System;
 using DynamicWind.Utils;
 using Vintagestory.API.MathTools;
@@ -14,8 +15,10 @@ namespace DynamicWind.Client.Render;
 /// </summary>
 internal static class VaneTurnRate
 {
-    private const float MinRate = 0.6f; // Rate coefficient in rad/s at near-calm wind.
-    private const float MaxRate = 3f; // Rate coefficient in rad/s at full (100%) wind speed, the old fixed rate.
+    // Rate coefficient in rad/s at near-calm wind.
+    private static float MinRate => MagicNumbers.Current.Client.Vanes.TurnRateMin;
+    // Rate coefficient in rad/s at full (100%) wind speed, the old fixed rate.
+    private static float MaxRate => MagicNumbers.Current.Client.Vanes.TurnRateMax;
 
     public static float Compute(double windSpeed)
     {

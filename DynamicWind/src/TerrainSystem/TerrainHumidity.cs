@@ -1,5 +1,6 @@
 // Humidity baseline from the worldgen rainfall map and the forest density.
 
+using DynamicWind.Config;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
@@ -19,7 +20,8 @@ namespace DynamicWind.TerrainSystem;
 /// </summary>
 internal static class TerrainHumidity
 {
-    private const double ForestWeight = 0.15; // Small, because the worldgen rainfall noise is the main term.
+    // Small, because the worldgen rainfall noise is the main term.
+    private static double ForestWeight => MagicNumbers.Current.Shared.Humidity.ForestWeight;
 
     public static double WorldgenBaselineAt(IWorldAccessor world, double x, double z)
     {

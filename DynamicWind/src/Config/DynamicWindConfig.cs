@@ -17,14 +17,18 @@ namespace DynamicWind.Config;
 /// GUI from them. If ConfigLib is absent, the attributes have no effect. The managed-config reflection of
 /// ConfigLib does not use <c>[Category]</c> for visual groups. It recognizes only two literal tags:
 /// - <c>"logarithmic"</c> gives a slider with a log scale.
-/// - <c>"clientside"</c> skips the controlserver privilege check.
+/// - <c>"clientside"</c> skips the controlserver privilege check. No property here uses it.
 /// The class therefore puts <c>[Category]</c> only on properties that need one of those tags.
+///
+/// The mod reads and writes this class at <see cref="ConfigPaths.Config"/>. It holds only synced settings.
+/// The settings of each player are in <see cref="DynamicWindClientConfig"/>.
 ///
 /// The settings are limited to feature toggles and to settings that affect performance.
 /// <see cref="MaxActiveCells"/> limits the O(n^2) cost of the pressure cell simulation. Every other value
-/// that shapes the wind and weather model (strengths, rates, angles, thresholds) is a constant at its point
-/// of use. With dozens of independent numeric settings, players could easily put the mod into a broken
-/// state, for example dead-calm air or runaway storms. No validation of such a combination was possible.
+/// that shapes the wind and weather model (strengths, rates, angles, thresholds) is in
+/// <see cref="MagicNumbers"/>, an unsupported file that ConfigLib does not show. With dozens of independent
+/// numeric settings in the GUI, players could easily put the mod into a broken state, for example dead-calm
+/// air or runaway storms.
 /// All settings are flat top-level scalar properties. The managed-config reflection of ConfigLib sees only
 /// top-level scalars and does not recurse into nested objects. The flat layout therefore shows every
 /// setting in the GUI.
@@ -50,17 +54,6 @@ public class DynamicWindConfig
 
     [Description("description-HumidityBodyTempCompatEnabled")]
     public bool HumidityBodyTempCompatEnabled { get; set; } = true;
-
-    [ProtoIgnore]
-    [Category("clientside")]
-    [Description("description-HumidityHudClockLineEnabled")]
-    public bool HumidityHudClockLineEnabled { get; set; } = true;
-
-    // Clouds.
-    [ProtoIgnore]
-    [Category("clientside")]
-    [Description("description-CloudsFollowWind")]
-    public bool CloudsFollowWind { get; set; } = true;
 
     // Pressure dynamics.
     [Description("description-AdvectWithWind")]
@@ -89,25 +82,6 @@ public class DynamicWindConfig
     // sail stays square.
     [Description("description-SailboatSailAngleEnabled")]
     public bool SailboatSailAngleEnabled { get; set; } = true;
-
-    #region Client-side only properties
-
-    [ProtoIgnore]
-    [Category("clientside")]
-    [Description("description-DopplerRadarMapLayerVisibleByDefault")]
-    public bool DopplerRadarMapLayerVisibleByDefault { get; set; } = false;
-
-    [ProtoIgnore]
-    [Category("clientside")]
-    [Description("description-FrontMapLayerVisibleByDefault")]
-    public bool FrontMapLayerVisibleByDefault { get; set; } = false;
-
-    [ProtoIgnore]
-    [Category("clientside")]
-    [Description("description-WindDirectionMapLayerVisibleByDefault")]
-    public bool WindDirectionMapLayerVisibleByDefault { get; set; } = false;
-
-    #endregion
 
     /// <summary>
     /// Clamps every value into its valid range. The method changes the object in place, and repeated calls

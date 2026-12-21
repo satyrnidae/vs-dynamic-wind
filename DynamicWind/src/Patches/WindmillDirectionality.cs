@@ -50,7 +50,7 @@ internal static class WindmillDirectionality
 
     // Windmills have real rotational inertia. The rotor eases toward the raw wind reading of each tick and
     // does not snap to it (see the class remarks).
-    private const double SpeedEaseRatePerSecond = 0.4;
+    private static double SpeedEaseRatePerSecond => MagicNumbers.Current.Server.Windmill.SpeedEaseRatePerSecond;
 
     // Edge-on dead band. Exactly perpendicular, the alignment cosine is 0. Its sign selects the spin
     // direction, but there it is pure numerical noise. A rotor square to the wind would therefore chatter
@@ -58,16 +58,17 @@ internal static class WindmillDirectionality
     // (the cross product) sets the direction. Wind from the left of the rotor turns it counter-clockwise,
     // and wind from the right turns it clockwise. Outside the band, the alignment sign decides as before,
     // so head-on and rear wind behave the same as before.
-    private const double PerpendicularDeadBand = 0.02;
+    private static double PerpendicularDeadBand => MagicNumbers.Current.Server.Windmill.PerpendicularDeadBand;
 
     // A reversal first ramps the output of the rotor down through zero. Only then does the patch publish the
     // network flip, and the output ramps back up to the target. Sails have rotational inertia and cannot
     // reverse at once. A flip at full power would snap a geared assembly from +x to -x speed in one tick.
-    private const double ReversalRampRatePerSecond = 0.5;
-    private const double ReversalRampFloor = 0.02; // A |ramp| below this value counts as "through zero".
+    private static double ReversalRampRatePerSecond => MagicNumbers.Current.Server.Windmill.ReversalRampRatePerSecond;
+    // A |ramp| below this value counts as "through zero".
+    private static double ReversalRampFloor => MagicNumbers.Current.Server.Windmill.ReversalRampFloor;
 
-    // This was a DynamicWindConfig setting and is now a fixed constant (see the class remarks of DynamicWindConfig).
-    private const float WindmillMinEfficiency = 0.5f;
+    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
+    private static float WindmillMinEfficiency => MagicNumbers.Current.Server.Windmill.WindmillMinEfficiency;
 
     #endregion
 

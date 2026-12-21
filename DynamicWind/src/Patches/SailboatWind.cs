@@ -31,9 +31,9 @@ internal static partial class SailboatWind
 {
     #region Constants
 
-    // These were DynamicWindConfig settings and are now fixed constants (see the class remarks of DynamicWindConfig).
-    private const float SailboatTailwindMaxBoost = 0.5f;
-    private const float SailboatHeadwindMaxPenalty = 0.1f;
+    // These were DynamicWindConfig settings. They now come from magicnumbers.json (see MagicNumbers).
+    private static float SailboatTailwindMaxBoost => MagicNumbers.Current.Shared.Sailboat.LegacyTailwindMaxBoost;
+    private static float SailboatHeadwindMaxPenalty => MagicNumbers.Current.Shared.Sailboat.LegacyHeadwindMaxPenalty;
 
     #endregion
 

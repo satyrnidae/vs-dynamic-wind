@@ -23,33 +23,48 @@ internal static class DynamicWindConfigLib
 {
     public const string ConfigLibModId = "configlib";
 
-    /// <param name="requestServerApply">Called when the user edits a setting. It must send the config to the
-    /// server.</param>
-    /// <param name="applyLocal">Called to apply the config object to the local state, once at start and on
-    /// each ConfigLib server sync.</param>
-    public static void TryRegister(ICoreAPI api, DynamicWindConfig config, Action requestServerApply, Action applyLocal, ILogger logger)
+    /// <summary>The ConfigLib domain of <see cref="DynamicWindClientConfig"/>. ConfigLib keeps one config
+    /// object for each domain, so the client settings need a domain of their own. The GUI shows it as a
+    /// second entry. Its lang keys use this domain as an explicit prefix in <c>dynamicwind/lang/en.json</c>,
+    /// and <c>game:dynamicwind-client</c> holds its display name.</summary>
+    public const string ClientDomain = "dynamicwind-client";
+
+    /// <param name="requestServerApply">Called when the user edits a synced setting. It must send the config
+    /// to the server.</param>
+    /// <param name="applyLocal">Called to apply the synced config object to the local state, once at start
+    /// and on each ConfigLib server sync.</param>
+    public static void TryRegister(ICoreAPI api, DynamicWindConfig config, DynamicWindClientConfig clientConfig,
+        Action requestServerApply, Action applyLocal, ILogger logger)
     {
         ConfigLibModSystem configLib = api.ModLoader.GetModSystem<ConfigLibModSystem>();
         if (configLib == null) return;
 
+        // Each registration uses the real file of its class as its path, so ConfigLib and the mod read and
+        // write the same two files. Neither file holds settings of the other class. A server write of the
+        // synced file therefore cannot replace client values, which was the reason for the separate
+        // ConfigLib file of older versions. ConfigLib reloads a file when it changes on disk, but it raises
+        // a change event only for a value that differs, so a write by the mod does not start a save loop.
+        // A multiplayer client saves only "clientside" settings, so it never writes server values into its
+        // own config.json.
         string domain = DynamicWindModCommon.Domain;
-
-        // This name must differ from DynamicWindModCommon.ConfigFileName. ConfigLib resolves its own `path`
-        // to the same ModConfig/<file> location that LoadModConfig and StoreModConfig of this mod use. In
-        // singleplayer, the server round trip (see DynamicWindModServer.OnConfigUpdateRequest) writes that
-        // file on every settings change. It writes the values in memory for the client-only properties
-        // (ProtoIgnore, never sent). That write replaces the values that ConfigLib just wrote for those
-        // properties, and the next read of the file reverts them.
         configLib.RegisterCustomManagedConfig(
             domain,
             config,
-            path: "dynamicwind-configlib.json",
+            path: ConfigPaths.Config,
             onSyncedFromServer: applyLocal,
             onSettingChanged: _ => requestServerApply());
+
+        // ConfigLib applies each edit to the object itself (AssignSettingValue) and writes client.json. The
+        // readers of these settings read them live, so no callback is necessary.
+        configLib.RegisterCustomManagedConfig(
+            ClientDomain,
+            clientConfig,
+            path: ConfigPaths.ClientConfig);
 
         // ConfigLib writes the parsed file values into the object only on later edits, not at registration.
         // The code therefore reads them once now and applies them locally.
         configLib.GetConfig(domain)?.AssignSettingsValues(config);
+        configLib.GetConfig(ClientDomain)?.AssignSettingsValues(clientConfig);
         applyLocal();
 
         logger.Notification("[dynamicwind] ConfigLib integration enabled.");

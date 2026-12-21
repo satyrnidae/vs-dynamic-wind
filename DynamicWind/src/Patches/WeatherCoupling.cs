@@ -1,5 +1,6 @@
 // Harmony patches that couple cloudness and rain to the pressure field, and move the rain pattern with the wind.
 
+using DynamicWind.Config;
 using System;
 using System.Reflection;
 using DynamicWind.WindSystem;
@@ -39,7 +40,8 @@ internal static class WeatherCoupling
     //
     // exp() keeps the result strictly positive and makes low and high exact reciprocals. Pressure +p
     // multiplies by k, and -p divides by the same k.
-    private const double PrecipLogGain = 0.55;  // The exponent per unit of clamped pressure.
+    // The exponent per unit of clamped pressure.
+    private static double PrecipLogGain => MagicNumbers.Current.Shared.Weather.PrecipLogGain;
 
     // No upper clamp, on purpose. GetPrecipitation is Max(0, cloudness - 0.5) with no ceiling. A cloudness cap
     // of 1 here would cap precipitation at 0.5, with no warning. It would flatten every storm core and the red
@@ -49,10 +51,10 @@ internal static class WeatherCoupling
     // Intensity by front type, as in real synoptic behavior: occluded > cold > warm > stationary. It scales
     // the low side of the exponent below through WindField.FrontRegimeBiasAt. StormLikelihood weights that
     // function, so an immature low does not get the full intensity.
-    private const double OccludedPrecipMult = 1.4;
-    private const double ColdPrecipMult = 1.2;
-    private const double WarmPrecipMult = 0.7;
-    private const double StationaryPrecipMult = 0.8;
+    private static double OccludedPrecipMult => MagicNumbers.Current.Shared.Weather.OccludedPrecipMult;
+    private static double ColdPrecipMult => MagicNumbers.Current.Shared.Weather.ColdPrecipMult;
+    private static double WarmPrecipMult => MagicNumbers.Current.Shared.Weather.WarmPrecipMult;
+    private static double StationaryPrecipMult => MagicNumbers.Current.Shared.Weather.StationaryPrecipMult;
 
     #endregion
 

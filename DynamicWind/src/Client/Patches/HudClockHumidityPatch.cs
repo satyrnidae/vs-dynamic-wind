@@ -43,7 +43,7 @@ namespace DynamicWind.Client.Patches;
 /// <see cref="Compat.ImmersiveBodyTemperatureCompat"/>:
 /// - <see cref="AccessTools"/> finds every target. If a target is missing, the patch logs a warning and
 ///   does nothing.
-/// - Each call reads <see cref="Config.DynamicWindConfig.HumidityHudClockLineEnabled"/> live, so the
+/// - Each call reads <see cref="Config.DynamicWindClientConfig.HumidityHudClockLineEnabled"/> live, so the
 ///   player can turn the line off without a restart.
 ///
 /// Known limitation, not fixed here: <c>MainHudViewModel.IsEmpty</c> of HUD Clock decides if the whole

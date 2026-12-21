@@ -55,7 +55,7 @@ internal sealed class SailDiagnosticsCommands
     private TextCommandResult ClientDiagnostics()
     {
         var sb = new StringBuilder();
-        DynamicWindConfig? cfg = DynamicWindRuntime.ClientConfig;
+        DynamicWindConfig? cfg = DynamicWindRuntime.ClientSyncedConfig;
         sb.AppendLine(cfg == null
             ? Lang.Get("dynamicwind:command-sail-client-config-missing")
             : Lang.Get("dynamicwind:command-sail-client-config", cfg.SailboatEnabled, cfg.SailboatSailAngleEnabled));

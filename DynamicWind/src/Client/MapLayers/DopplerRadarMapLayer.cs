@@ -43,13 +43,16 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
 {
     #region Color Ramp Data
 
-    private const double WorldStep = 48.0;      // The base world size of a radar cell, in blocks.
-    private const double RadarRange = 1200.0;   // The scan distance around the player, in blocks.
-    private const int MaxCells = 1600;
-    private const float MinPrecip = 0.04f;
-    private const double RampFullPrecip = 0.9;  // The precipitation level at the red (storm core) end.
+    // The base world size of a radar cell, in blocks.
+    private static double WorldStep => MagicNumbers.Current.Client.Radar.WorldStep;
+    // The scan distance around the player, in blocks.
+    private static double RadarRange => MagicNumbers.Current.Client.Radar.Range;
+    private static int MaxCells => MagicNumbers.Current.Client.Radar.MaxCells;
+    private static float MinPrecip => MagicNumbers.Current.Client.Radar.MinPrecip;
+    // The precipitation level at the red (storm core) end.
+    private static double RampFullPrecip => MagicNumbers.Current.Client.Radar.RampFullPrecip;
     // An exponent above 1 keeps light and edge rain green. Only intense precipitation turns red.
-    private const double RampExponent = 2.0;
+    private static double RampExponent => MagicNumbers.Current.Client.Radar.RampExponent;
     // The snow threshold in degC. It matches the default of the vanilla WeatherDataSnapshot.snowThresholdTemp.
     private const float SnowThresholdTemp = 4f;
 
@@ -99,7 +102,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
 
     #endregion
 
-    private DynamicWindConfig? cfg;
+    private DynamicWindClientConfig? cfg;
     private ICoreClientAPI? capi;
     private MeshRef? quad;
     private int whiteTexId;

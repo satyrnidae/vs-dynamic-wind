@@ -1,5 +1,6 @@
 // Sail thrust math with no game types, so that the test project can compile it.
 
+using DynamicWind.Config;
 using System;
 using DynamicWind.Utils;
 using Vintagestory.API.MathTools;
@@ -14,18 +15,19 @@ internal static partial class SailboatWind
 
     // Wind speed term: windBoost = f*Slope - Base, with f = windSpeed/WindReference.Speed. f has no clamp
     // above 1, so a storm keeps raising the boost. f has a floor of 0.
-    internal const float SailboatWindBoostSlope = 0.4f;
-    internal const float SailboatWindBoostBase = 0.15f;
+    internal static float SailboatWindBoostSlope => MagicNumbers.Current.Shared.Sailboat.WindBoostSlope;
+    internal static float SailboatWindBoostBase => MagicNumbers.Current.Shared.Sailboat.WindBoostBase;
 
     // Sail angle term: +SailboatAngleBoostMax at pure tailwind, -SailboatAngleBoostMax at pure headwind and
     // 0 at pure crosswind. The half from headwind to crosswind also overshoots to a "tacking" peak through
     // SailboatTackBonusCoefficient (see AngleBoost below). A turn away from dead headwind rewards the trim
     // before the boost returns to 0 at crosswind. A real helmsman gains ground upwind in the same way.
-    internal const float SailboatAngleBoostMax = 0.25f;
-    internal const float SailboatTackBonusCoefficient = 1.05f;
+    internal static float SailboatAngleBoostMax => MagicNumbers.Current.Shared.Sailboat.AngleBoostMax;
+    internal static float SailboatTackBonusCoefficient => MagicNumbers.Current.Shared.Sailboat.TackBonusCoefficient;
 
-    internal const float SailCrosswindEfficiency = 0f;
-    internal const float SailboatTackBoostAngleDeg = 45f; // The trim angle where the crosswind falloff starts.
+    internal static float SailCrosswindEfficiency => MagicNumbers.Current.Shared.Sailboat.CrosswindEfficiency;
+    // The trim angle where the crosswind falloff starts.
+    internal static float SailboatTackBoostAngleDeg => MagicNumbers.Current.Shared.Sailboat.TackBoostAngleDeg;
 
     #endregion
 
