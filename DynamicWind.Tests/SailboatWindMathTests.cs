@@ -1,3 +1,5 @@
+// Unit tests for the sail thrust curves in SailboatWindMath.
+
 using System;
 using DynamicWind.Patches;
 using Xunit;

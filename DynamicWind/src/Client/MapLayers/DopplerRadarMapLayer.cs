@@ -1,3 +1,5 @@
+// World map layer that draws precipitation as a radar-style color overlay.
+
 using System;
 using System.Collections.Generic;
 using Cairo;
@@ -18,16 +20,16 @@ namespace DynamicWind.Client.MapLayers;
 /// Vanilla noise supplies the organic texture, but PRESSURE drives it: the radar is client-side, so it
 /// reads the client pressure field directly rather than the (server-only) rainfall coupling, and the noise
 /// is gated by that local pressure so storms appear inside lows and clear under highs.
-/// Colour ramp is greens (light->heavy rain) before yellow/orange/red, reserved for the storm core, via a
+/// Color ramp is greens (light->heavy rain) before yellow/orange/red, reserved for the storm core, via a
 /// CONCAVE-UP (power, not log) response - a power curve keeps light rain/storm fringes green and only the
 /// high-precip core climbs to red; an earlier log curve over-reddened faint rain instead.
 /// Snow cells use a separate blue->purple ramp, chosen from the REAL block climate (<c>GetClimateAt</c>)
 /// where the chunk is loaded - it's authoritative there and what vanilla itself uses. Outside loaded chunks
 /// there's no reliable rain-vs-snow signal (a standalone climate estimate was tried and discarded: guessing
 /// wrong would confidently paint the wrong ramp well past the radar's real data horizon), so those cells
-/// fall back to a third, type-agnostic greyscale ramp (<see cref="GreyStops"/>) that still shows intensity.
-/// Grey stops are luminance-matched to the snow ramp (same rec601 luma per step) so the grey bar reads as
-/// "the snow ramp with colour removed" rather than an unrelated palette.
+/// fall back to a third, type-agnostic grayscale ramp (<see cref="GreyStops"/>) that still shows intensity.
+/// Gray stops are luminance-matched to the snow ramp (same rec601 luma per step) so the gray bar reads as
+/// "the snow ramp with color removed" rather than an unrelated palette.
 /// WORLD MAP ONLY (skips the minimap HUD, like the legend below).
 /// A static key (<see cref="BuildLegendTexture"/>, baked once as a Cairo texture) is pinned to the
 /// bottom-right corner of the map, drawn above every other overlay this mod adds to the world map so nothing
@@ -57,9 +59,9 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     private static readonly Vec4f Cerulean = Rgb(0x34, 0x48, 0xCF);
     private static readonly Vec4f LightPurple = Rgb(0x42, 0x20, 0xA4);
 
-    // Greyscale ramp for cells outside loaded chunks (no reliable rain-vs-snow signal there - see class
+    // Grayscale ramp for cells outside loaded chunks (no reliable rain-vs-snow signal there - see class
     // remarks). Each stop is the rec601 luma (0.299R + 0.587G + 0.114B) of the matching SnowStops entry,
-    // so this reads as the snow ramp with colour removed rather than an unrelated grey scale:
+    // so this reads as the snow ramp with color removed rather than an unrelated gray scale:
     // SkyBlue -> 168, Cerulean -> 81, LightPurple -> 57.
     private static readonly Vec4f LightGrey = Rgb(0xA8, 0xA8, 0xA8);
     private static readonly Vec4f MedGrey = Rgb(0x51, 0x51, 0x51);
@@ -286,7 +288,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
         double th = capi.World.Calendar.TotalDays;
 
         // Precipitation is gated by the pressure field at its source - the WeatherCoupling patch on
-        // GetRainCloudness - so GetPrecipitation already reflects the moving lows/highs. We sample it
+        // GetRainCloudness - so GetPrecipitation already reflects the moving lows/highs. This layer samples it
         // straight, with no extra drift or gate: that guarantees the radar matches the clouds and the
         // actual rain (which read the same gated value), and the pattern still moves because the gating
         // pressure cells advect with the wind.
@@ -299,7 +301,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
                 float precip = weather!.GetPrecipitation(cx, playerY, cz, th);
                 if (precip < MinPrecip) continue;
 
-                // Concave-up response: normalise to the storm-core precip level, then raise to a power >1
+                // Concave-up response: normalize to the storm-core precip level, then raise to a power >1
                 // so light rain and storm fringes stay near 0 (green) and only high precip climbs toward 1
                 // (red). t = (p / full)^k, clamped.
                 double norm = precip / RampFullPrecip;

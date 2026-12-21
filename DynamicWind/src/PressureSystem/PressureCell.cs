@@ -1,3 +1,5 @@
+// A moving pressure system: a low or a high with a position, velocity, size and strength.
+
 using ProtoBuf;
 
 namespace DynamicWind.PressureSystem;

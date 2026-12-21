@@ -1,3 +1,5 @@
+// Client Harmony patch that turns the cloud drift to the wind bearing.
+
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -18,7 +20,7 @@ namespace DynamicWind.Client.Patches;
 /// selected at runtime by the player's <c>cloudRenderMode</c> setting, so both must be patched or clouds
 /// silently keep vanilla drift under one of the two settings. Each eases its cloud-speed vector toward a
 /// CONSTANT eastward target (<c>targetCloudSpeedX</c> = random 0..5, plus <c>3xwindSpeed</c>, both always
-/// positive), so clouds only ever drift roughly +X. Our postfix overwrites both the live speed AND the
+/// positive), so clouds only ever drift roughly +X. The postfix overwrites both the live speed AND the
 /// easing targets with a vector derived straight from the directional wind field, so the easing converges
 /// to the real bearing instead of fighting it. The magnitude scales with wind strength (faster clouds in
 /// strong flow), and - crucially - when the wind reverses inside a pressure system the clouds reverse
@@ -86,7 +88,7 @@ internal static class CloudRendererPatch
         if (w.Length() < 1e-6) return;
 
         // Drive the cloud speed straight from the wind vector (magnitude proportional to wind strength). Set the live
-        // speed for this frame AND the easing targets, so vanilla's per-tick easing converges toward our
+        // speed for this frame AND the easing targets, so vanilla's per-tick easing converges toward the wind
         // direction rather than constantly pulling the clouds back east. This lets clouds turn and even
         // reverse as a pressure system's circulation overrides the base jetstream.
         float sx = CloudSpeedScale * (float)w.X;

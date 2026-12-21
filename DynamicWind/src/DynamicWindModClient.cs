@@ -1,3 +1,5 @@
+// Client mod system: mirrors the server config and wind field, and applies the client patches and map layers.
+
 using DynamicWind.Client;
 using DynamicWind.Client.MapLayers;
 using DynamicWind.Client.Patches;
@@ -70,7 +72,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         // snow/dust/splash do (WeatherSimulationParticles' static particle-prop templates) - a raindrop's
         // velocity is fixed at spawn from that tick's GetWindSpeedAt sample and never re-oriented in
         // flight. That's invisible under vanilla's own always-due-East wind (spawn direction == in-flight
-        // direction, always), but becomes a visible bug here: as our field's bearing rotates, already-
+        // direction, always), but becomes a visible bug here: as the field's bearing rotates, already-
         // falling rain keeps the direction it spawned with instead of turning with the wind like snow
         // does. WeatherParticleProps.BeginParticle re-seeds ParentVelocity from
         // GlobalConstants.CurrentWindSpeedClient (itself sourced from GetWindSpeedAt, so already
@@ -100,7 +102,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         WeatherCoupling.Apply(harmony, Mod.Logger);
 
         // Optional: fix the locally-installed HUD Clock mod's wind readout (it reads vanilla's raw
-        // scalar wind, bypassing our directional hook) and add an 8-point cardinal direction.
+        // scalar wind, bypassing the directional hook) and add an 8-point cardinal direction.
         if (api.ModLoader.IsModEnabled(HudClockWindPatch.HudClockModId))
         {
             HudClockWindPatch.Apply(harmony, api, Mod.Logger);
@@ -126,7 +128,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         // Optional ConfigLib GUI. Register HERE, not in StartClientSide: ConfigLib snapshots its mod
         // list once, when it builds the config window at world-join config sync. AssetsLoaded is the
         // one phase that runs both AFTER lang assets load (so setting labels localize) and BEFORE that
-        // snapshot - registering any later (e.g. StartClientSide) leaves us off the list entirely.
+        // snapshot - registering any later (e.g. StartClientSide) leaves this mod off the list entirely.
         // Isolated + guarded so a missing configlib.dll can never trip a type-load failure (see
         // DynamicWindConfigLib).
         if (api.ModLoader.IsModEnabled(DynamicWindConfigLib.ConfigLibModId))
@@ -174,8 +176,8 @@ public class DynamicWindModClient : DynamicWindModCommon
     }
 
     /// <summary>
-    /// Called when the player edits config in the ConfigLib GUI. Config is server-authoritative, so we
-    /// don't apply locally; we ask the server (it checks privilege, applies, and broadcasts back). In
+    /// Called when the player edits config in the ConfigLib GUI. Config is server-authoritative, so the client
+    /// does not apply the change. It sends a request, and the server checks privilege, applies and broadcasts. In
     /// singleplayer the host is privileged so this round-trips immediately.
     /// </summary>
     private void OnConfigEditedLocally()

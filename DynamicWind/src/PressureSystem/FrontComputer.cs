@@ -1,3 +1,5 @@
+// Computes pressure markers and weather front lines from the pressure cells, for the front map layer.
+
 using System;
 using System.Collections.Generic;
 using DynamicWind.Utils;
@@ -8,13 +10,13 @@ namespace DynamicWind.PressureSystem;
 
 public enum FrontType { Cold, Warm, Stationary, Occluded, ColdOcclusion, WarmOcclusion }
 
-/// <summary>A pressure-system marker (the "H"/"L" letter) at a cell's current effective centre. Carries
-/// the cell's own elliptical footprint (<see cref="Radius"/>/<see cref="RadiusMinor"/>/
-/// <see cref="Orientation"/>) so a renderer whose true centre has scrolled off-screen can clamp the marker
-/// to the system's own boundary (see <see cref="Utils.EllipseGeometry.RadiusToward(double,double,double,double,double)"/>)
-/// instead of an arbitrary on-screen position - the same boundary a front's leading-edge arc traces
-/// (<see cref="FrontComputer.BuildLeadingEdgeArc"/>), so the icon never reads as further "ahead" than the
-/// system's actual influence reaches.</summary>
+/// <summary>A pressure-system marker (the "H" or "L" letter) at the current effective center of a cell. It
+/// carries the elliptical footprint of the cell (<see cref="Radius"/>, <see cref="RadiusMinor"/>,
+/// <see cref="Orientation"/>). If the true center scrolls off screen, a renderer can clamp the marker to the
+/// boundary of the system (see
+/// <see cref="Utils.EllipseGeometry.RadiusToward(double,double,double,double,double)"/>). This is the same
+/// boundary that the leading-edge arc of a front traces (<see cref="FrontComputer.BuildLeadingEdgeArc"/>).
+/// The icon therefore never shows the system farther ahead than its influence reaches.</summary>
 public struct FrontMarker
 {
     public double X;
@@ -26,54 +28,57 @@ public struct FrontMarker
 }
 
 /// <summary>
-/// A weather front for one LOW pressure system (highs carry no fronts - see FrontComputer). Every front -
-/// Warm/Cold (a moving low's SINGLE front line, poleward for a warm-natured low or equatorward for a
-/// cold-natured one), Stationary (the connecting line to its nearest significant neighbour), and
-/// Occluded/ColdOcclusion/WarmOcclusion (the line toward whatever pressure cell its cold front caught) -
-/// is an open marched polyline (<see cref="Points"/>), never a closed loop:
-/// on a flat, non-global map a front reads as a boundary sweeping across the land, not a ring, regardless
-/// of how little its own system is currently advancing. <see cref="Strength"/> (|cell strength|) scales
-/// how prominent the front is drawn.
+/// A weather front for one low pressure system. Highs carry no fronts (see FrontComputer). A front has
+/// one of these types:
+///   - Warm or Cold: one of the two lines of a moving low.
+///   - Stationary: the line toward the nearest significant neighbor.
+///   - Occluded, ColdOcclusion or WarmOcclusion: the line toward the pressure cell that the cold front
+///     caught.
+/// Every front is an open polyline (<see cref="Points"/>), never a closed loop. On a flat map that is not
+/// global, a front reads as a boundary that sweeps across the land, not as a ring. This holds even if the
+/// system barely advances. <see cref="Strength"/> (|cell strength|) scales how prominent the front looks.
 /// </summary>
 public struct FrontLine
 {
     public FrontType Type;
     public float Strength;
 
-    // The low's own elliptical LEADING EDGE, world-space (not its centre) - see
+    // The low's own elliptical LEADING EDGE, world-space (not its center) - see
     // FrontComputer.BuildLeadingEdgeArc/EllipseGeometry.RadiusToward.
     public Vec2d[] Points;
     // Cumulative arc-length along Points (CumulativeLength[0] == 0, CumulativeLength[^1] == total length),
     // precomputed once alongside Points so SampleAt doesn't rebuild it on every call.
     public double[] CumulativeLength;
-    // The (unit) direction this front is actually advancing - matches the real convention that a front's
-    // pip/triangle symbols point the way it's advancing. Warm/Cold: the low's own travel direction.
-    // Stationary: the neighbour's velocity RELATIVE to this low's own (the low's own velocity is near zero
-    // by definition). Occlusion: travel direction, falling back to catch direction when that's near zero.
-    // Using this rather than the poleward/equatorward bias direction avoids a reference nearly PARALLEL to
-    // the curve's own tangent, which made the two tangent-perpendiculars indistinguishable (near-zero dot
-    // product either way) and left the facing side effectively arbitrary. At every sample the symbol faces
-    // whichever local-tangent perpendicular best aligns with this direction - see <see cref="ChooseFacing"/>.
+    // The unit direction in which this front advances. By convention, the pips and triangles of a front
+    // point the way it advances.
+    //   - Warm/Cold: the travel direction of the low.
+    //   - Stationary: the velocity of the neighbor relative to this low. The velocity of the low itself is
+    //     near zero by definition.
+    //   - Occlusion: the travel direction, or the catch direction when that is near zero.
+    // The poleward/equatorward bias direction is not used here. It can lie nearly parallel to the tangent of
+    // the curve. Both tangent perpendiculars then have a dot product near zero, and the facing side becomes
+    // arbitrary. At every sample, the symbol faces the local tangent perpendicular that best aligns with
+    // this direction (see <see cref="ChooseFacing"/>).
     public double RefX, RefZ;
 }
 
 /// <summary>
-/// Derives weather fronts from the (already-synced, already-persisted) pressure-cell field ALONE - a
-/// pure, deterministic function of <see cref="WindField.CellPressureAt"/>, so both sides compute the
-/// same fronts and they survive world reloads exactly as the cells do (no live-weather sampling, which
-/// is stateful/side-dependent and was what made fronts jump on every reload).
+/// Derives weather fronts from the synced and persisted pressure-cell field only. It is a pure,
+/// deterministic function of <see cref="WindField.CellPressureAt"/>. Both sides therefore compute the same
+/// fronts, and the fronts survive world reloads exactly as the cells do. Live weather sampling is stateful
+/// and depends on the side, and it made fronts jump on every reload.
 ///
-/// Only LOW cells carry fronts - a real high is fair-weather subsidence with no frontal boundary of its
-/// own. A moving low renders the classic Norwegian-cyclone-model pair: BOTH a warm front (leading, ahead
-/// of the low's own direction of travel, tilted poleward - where warm air overruns) and a cold front
-/// (trailing, behind it, tilted equatorward - where cold air digs in), meeting at the low's own centre -
-/// see the MOVING branch of <see cref="Compute"/> and <see cref="WindField.PolewardZSign"/> for the
-/// geography split. A near-stationary low instead renders one line toward its nearest significant
-/// neighbour - the "connecting line" a stationary front actually sits on - flagged Stationary, and a low
-/// mid-occlusion (see WindFieldSimulation.ApplyOcclusion) renders one line toward whatever pressure cell
-/// its cold front caught, flagged Occluded/ColdOcclusion/WarmOcclusion per
-/// <see cref="PressureCell.OcclusionKind"/>. Highs still get an H marker, just no front line. Markers
-/// (H/L) are emitted for every significant cell.
+/// Only low cells carry fronts. A real high is fair-weather subsidence with no frontal boundary.
+///   - A moving low renders the classic Norwegian cyclone pair. The warm front leads the travel direction
+///     of the low and tilts poleward, where warm air overruns. The cold front trails the low and tilts
+///     equatorward, where cold air digs in. Each line is an arc of the edge of the low. See the moving branch of
+///     <see cref="Compute"/> and <see cref="WindField.PolewardZSign"/>.
+///   - A near-stationary low renders one line toward its nearest significant neighbor, flagged Stationary.
+///     A real stationary front sits on that connecting line.
+///   - A low in occlusion (see WindFieldSimulation.ApplyOcclusion) renders one line toward the pressure cell
+///     that its cold front caught. <see cref="PressureCell.OcclusionKind"/> selects Occluded, ColdOcclusion
+///     or WarmOcclusion.
+/// Highs get an H marker and no front line. Every significant cell gets a marker.
 /// </summary>
 public static class FrontComputer
 {
@@ -82,40 +87,38 @@ public static class FrontComputer
     private const float MarkerMinStrength = 0.15f; // mark/draw systems down to this |strength|
     private const double StationarySpeed = WindField.StationarySpeed;
 
-    // Warm/Cold front tracing: the line traces the pressure cell's OWN elliptical boundary across a wide
-    // angular span (centered on the bias direction - travel heading for Warm/Cold, catch direction for
-    // Occluded, bearing-to-neighbour for Stationary), scaled outward by that side's ColdFrontReach/
-    // WarmFrontReach - a front literally IS the system's edge, growing as the reach grows, never anything
-    // free-marched or wobbled beyond it. (Two earlier approaches were tried and discarded: an explicit
-    // Bezier JOIN to a neighbouring low, which could self-intersect/degenerate when systems sat close
-    // together; and a free march with pressure-gradient deflection plus a sine "wobble" for texture, which
-    // read as jagged/noisy once cells grew to synoptic scale. Both replaced by this simpler elliptical
-    // contour.)
+    // Warm/Cold front tracing. The line traces the elliptical boundary of the pressure cell across a wide
+    // angular span. The span centers on the bias direction: the travel heading for Warm/Cold, the catch
+    // direction for Occluded, and the bearing to the neighbor for Stationary. The side's ColdFrontReach or
+    // WarmFrontReach scales the boundary outward. A front is the edge of the system and grows with the
+    // reach. It never marches freely or wobbles beyond that edge.
+    // Two earlier approaches failed. An explicit Bezier join to a neighboring low could self-intersect or
+    // degenerate when systems sat close together. A free march with pressure-gradient deflection and a sine
+    // "wobble" read as jagged noise once cells grew to synoptic scale. This elliptical contour replaced both.
     private const double ArcHalfAngle = 50.0 * Math.PI / 180.0; // half-span of the leading-edge arc
     private const int ArcStepCount = 24;                        // arc sample steps (ArcStepCount+1 points)
 
-    // Overlap-aware fallback: the single-cell analytic arc above ignores every OTHER cell's contribution to
-    // the pressure field - exact when systems are isolated, wrong once two footprints genuinely overlap
-    // (the real combined field pinches/merges between them, not two ellipses crossing through each other).
-    // When overlap is detected, trace the ACTUAL combined field (WindField.CellPressureAt, summed over
-    // every cell) with marching squares instead - see BuildFrontLine/BuildFrontLineViaOverlap. Isolated
-    // systems (the common case, given the low MaxActiveCells cap and spawn logic that keeps new cells
-    // apart) are unaffected: this path only engages when actually needed.
+    // Overlap-aware fallback. The single-cell analytic arc above ignores the pressure of every other cell.
+    // It is exact when systems are isolated. It is wrong when two footprints overlap, because the real
+    // combined field pinches and merges between them. If the code detects overlap, it traces the actual
+    // combined field (WindField.CellPressureAt, summed over every cell) with marching squares (see
+    // BuildFrontLine/BuildFrontLineViaOverlap). Isolated systems are the common case, because MaxActiveCells
+    // is low and the spawn logic keeps new cells apart. This path runs only when overlap occurs.
     private const double OverlapDistanceFactor = 1.3;   // x (radius_i + radius_j) - overlap trigger threshold
     private const int OverlapGridResolution = 64;        // grid divisions along the longer axis of the sampled box
     private const int OverlapGridMaxCells = 6000;        // safety cap on total grid points
     private const double OverlapBoxMarginFactor = 1.5;   // x own radius - MINIMUM margin around a lone cell's box
-    // The traced contour sits at radius x reach, and reach grows to MaxFrontReach (3), so the box must
-    // widen with it: a fixed 1.5x margin left the target contour outside the sampled box for any front past
-    // reach 1.5 (~6 game-hours of growth), silently falling back to the analytic arc this path exists to
-    // replace - after paying for the full grid sample.
+    // The traced contour sits at radius x reach, and reach grows to MaxFrontReach (3), so the box must grow
+    // with it. A fixed 1.5x margin left the target contour outside the box for any front past reach 1.5
+    // (about 6 game-hours of growth). The trace then fell back to the analytic arc without a message, after
+    // it paid for the full grid sample.
     private const double OverlapBoxReachPad = 0.5;       // + reach, x own radius - box half-extent at high reach
     private const double OverlapWedgeMaxDistFactor = 3.0; // x own radius - discard traced segments farther than this
-    // Endpoint-merge tolerance for chaining. MarchingSquares.Trace emits exactly-coincident endpoints for
-    // segments sharing a contour, so this only needs to absorb floating-point error - a large fraction of
-    // the grid step would instead weld endpoints belonging to two DISTINCT branches through one ambiguous
-    // saddle cell (exactly what forms in the pinch between two overlapping systems), producing a spurious
-    // stroke jumping across the saddle with pips stamped along it.
+    // Endpoint-merge tolerance for chaining. MarchingSquares.Trace emits exactly coincident endpoints for
+    // segments on one contour, so this tolerance only absorbs floating-point error. A large fraction of the
+    // grid step would weld endpoints of two distinct branches through one ambiguous saddle cell. Such a
+    // saddle forms in the pinch between two overlapping systems. The result would be a false stroke across
+    // the saddle, with pips along it.
     private const double OverlapChainMergeStepFactor = 1e-3; // x grid step
 
     #endregion
@@ -133,7 +136,7 @@ public static class FrontComputer
             double elapsed = totalHours - field.AnchorHours;
 
             // First pass: effective positions + which cells are significant (needed up front so the
-            // nearest-neighbour lookup below can see every cell regardless of its index in the list).
+            // nearest-neighbor lookup below can see every cell regardless of its index in the list).
             var ex = new double[field.Cells.Count];
             var ez = new double[field.Cells.Count];
             // Every marker-eligible cell (lows AND highs).
@@ -195,8 +198,8 @@ public static class FrontComputer
                 {
                     // STATIONARY: a real stationary front sits on the (non-advancing) boundary between two
                     // systems, not a closed loop encircling one - renders a single open curve toward this
-                    // low's nearest significant neighbour (a fallback direction if truly isolated). Its
-                    // facing follows how that connecting line is actually moving - the neighbour's velocity
+                    // low's nearest significant neighbor (a fallback direction if truly isolated). Its
+                    // facing follows how that connecting line is actually moving - the neighbor's velocity
                     // RELATIVE to this low's own, since the low's own velocity is by definition near zero
                     // and useless as a facing reference on its own.
                     int neighbour = FindNearestSignificantCell(significantIndices, i, ex, ez);
@@ -217,17 +220,15 @@ public static class FrontComputer
                     continue;
                 }
 
-                // MOVING, open wave: matching the classic Norwegian cyclone model, a mature wave low shows
-                // BOTH a warm front (leading, ahead of travel) and a cold front (trailing, behind it) at
-                // once, meeting at the low's own centre - not just one or the other. Each is tilted off the
-                // pure travel/anti-travel axis toward its real-world side (warm leads AND tilts poleward -
-                // where warm air overruns; cold trails AND tilts equatorward - where cold air digs in),
-                // giving the classic "comma"/wave shape rather than two lines sitting exactly opposite each
-                // other - see WindField.MovingFrontAngles, the single source of truth for this split (also
-                // used by FrontRegimeBiasAt so precipitation intensity-type weighting lines up with these
-                // exact same two edges, not an independently drifting geography split). WarmFrontReach/
-                // ColdFrontReach (which already grow at different rates - see "Front reach") give the two
-                // sides their own, independently evolving extent.
+                // Moving, open wave. As in the classic Norwegian cyclone model, a mature wave low shows a warm
+                // front (leading, ahead of travel) and a cold front (trailing) at the same time. Each line
+                // tilts off the pure travel axis toward its real-world side. The warm front tilts poleward,
+                // where warm air overruns. The cold front tilts equatorward, where cold air digs in. The
+                // result is the classic "comma" shape, not two lines exactly opposite each other.
+                // WindField.MovingFrontAngles is the single source of truth for this split. FrontRegimeBiasAt
+                // also uses it, so the precipitation type weighting follows the same two edges.
+                // WarmFrontReach and ColdFrontReach grow at different rates (see "Front reach"), so each side
+                // has its own extent.
                 field.MovingFrontAngles(c.VelX, c.VelZ, ez[i], out double waveWarmAngle, out double waveColdAngle);
 
                 Vec2d[] warmPts = BuildFrontLine(field, totalHours, elapsed, i, c, ex[i], ez[i], waveWarmAngle, c.WarmFrontReach);
@@ -347,7 +348,7 @@ public static class FrontComputer
 
     /// <summary>True if any OTHER significant cell's footprint sits close enough to <paramref name="cell"/>
     /// that the single-cell analytic arc would no longer match the true (summed) pressure field - a plain
-    /// distance-between-centres check against the sum of the two cells' own (major-axis) radii, scaled by
+    /// distance-between-centers check against the sum of the two cells' own (major-axis) radii, scaled by
     /// <see cref="OverlapDistanceFactor"/>. Deliberately approximate (ellipse orientation isn't accounted
     /// for): this only decides whether to pay for the more expensive marching-squares path, not the traced
     /// geometry itself.</summary>
@@ -377,23 +378,22 @@ public static class FrontComputer
     /// system's footprint would otherwise make the single-cell analytic ellipse visibly wrong (crossing
     /// through the other system instead of the real merged/pinched boundary between them).
     ///
-    /// The target LEVEL is derived the same way the analytic arc's radius-scaling works: scaling a single
-    /// cell's own boundary radius by <paramref name="reach"/> is equivalent to contouring at
-    /// <c>|Strength| * WindField.PressureFalloff(reach^2)</c> (the elliptical falloff's <c>norm2</c> at
-    /// radiusxreach is exactly reach^2) - so reach still controls how far out the front sits, just expressed
-    /// as a pressure level instead of a radius multiplier, and both formulas agree exactly at reach = 1.
-    /// This MUST go through <see cref="WindField.PressureFalloff"/> rather than hardcoding its formula:
-    /// the two definitions of "where the boundary is" have to stay in step or the traced contour lands at a
-    /// different radius than the analytic arc it falls back to.
+    /// The target level follows from the radius scaling of the analytic arc. Scaling the boundary radius of
+    /// one cell by <paramref name="reach"/> is equal to a contour at
+    /// <c>|Strength| * WindField.PressureFalloff(reach^2)</c>, because the <c>norm2</c> of the elliptical
+    /// falloff at radius x reach is exactly reach^2. Reach therefore still sets how far out the front sits,
+    /// as a pressure level instead of a radius multiplier. Both formulas agree exactly at reach = 1. This
+    /// method must call <see cref="WindField.PressureFalloff"/> and must not copy its formula. Otherwise the
+    /// traced contour can land at a different radius than the analytic arc that it falls back to.
     ///
-    /// A LOCAL grid (this cell's own footprint plus any cell it overlaps, not the whole map) is sampled
-    /// once and marched at that level; raw segments are then restricted to a wedge around
-    /// <paramref name="biasAngle"/> (matching <see cref="ArcHalfAngle"/>) and within
-    /// <see cref="OverlapWedgeMaxDistFactor"/>xradius of <paramref name="cell"/>'s own centre, so an
-    /// unrelated contour elsewhere in the sampled box (e.g. the far side of the overlapping neighbour) is
-    /// never picked up. The filtered segments are chained into one polyline
-    /// (<see cref="MarchingSquares.ChainSegments"/>) and the longest chain is returned - falling back to
-    /// the analytic arc if the grid was too coarse to catch anything at all in the wedge.
+    /// The method samples a local grid once and marches it at that level. The grid covers the footprint of
+    /// this cell and of each cell that it overlaps, not the whole map. A wedge around
+    /// <paramref name="biasAngle"/> (as wide as <see cref="ArcHalfAngle"/>) filters the raw segments. Segments
+    /// farther than <see cref="OverlapWedgeMaxDistFactor"/> x radius from the center of
+    /// <paramref name="cell"/> are also dropped. An unrelated contour in the box, such as the far side of the
+    /// neighbor, is therefore never picked up. The method chains the filtered segments into polylines
+    /// (<see cref="MarchingSquares.ChainSegments"/>) and returns the longest chain. If the grid was too
+    /// coarse to catch anything in the wedge, it falls back to the analytic arc.
     /// </summary>
     private static Vec2d[] BuildFrontLineViaOverlap(WindField field, double totalHours, double elapsed, int selfIndex,
         PressureCell cell, double cx, double cz, double ownRadius, double biasAngle, float reach)

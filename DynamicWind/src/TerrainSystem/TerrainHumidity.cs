@@ -1,3 +1,5 @@
+// Humidity baseline from the worldgen rainfall map and the forest density.
+
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 

@@ -1,3 +1,5 @@
+// Eight-point compass names for a wind vector.
+
 using System;
 using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;

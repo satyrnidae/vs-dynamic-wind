@@ -1,3 +1,5 @@
+// Sail thrust math with no game types, so that the test project can compile it.
+
 using System;
 using DynamicWind.Utils;
 using Vintagestory.API.MathTools;

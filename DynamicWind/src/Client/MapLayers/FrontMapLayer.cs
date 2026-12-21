@@ -1,3 +1,5 @@
+// World map layer that draws pressure markers, weather fronts and isobars.
+
 using System;
 using System.Collections.Generic;
 using DynamicWind.Config;
@@ -13,30 +15,39 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Client.MapLayers;
 
 /// <summary>
-/// Synoptic weather-front overlay (world map only, not the minimap). Draws surface-analysis symbols from
-/// the synced pressure field via <see cref="FrontComputer"/>: an "H"/"L" letter per system (at its true
-/// centre when on-screen, else clamped to the system's own elliptical edge toward the viewport - see
-/// <see cref="Utils.EllipseGeometry.RadiusToward(double,double,double,double,double)"/>, the same boundary
-/// a front's leading-edge arc traces, and skipped entirely if even that edge is off-screen - cell radii
-/// are large enough that a centre routinely sits off-map, and the icon must never read as further "ahead"
-/// than the system's actual influence reaches), drawn BEHIND the front geometry it labels, and a
-/// procedural contour per system - one line for a near-stationary/occluded system, or (a moving open-wave
-/// low) both a warm front leading its travel direction and a cold front trailing it, each tilted toward
-/// its real-world side (warm poleward, cold equatorward - see <see cref="FrontComputer"/>) forming the
-/// classic Norwegian-cyclone "comma" shape. Each front draws as two passes: a continuous stroke bridging
-/// every fine-sampled segment (so it tracks the curve exactly, however sharply it bends, unlike
-/// angle-lerped icon tiles which gap/overlap at sharp bends), and a periodic decoration pass (triangles
-/// cold, hemicircles warm, alternating for stationary/generic-occluded) at even on-screen arc-length
-/// spacing, colored per <see cref="FrontColors"/>. Also draws isobars (<see cref="ComputeIsobars"/>) as
-/// faint marching-squares contours behind everything else - real-chart constant-pressure lines over the
-/// WHOLE combined pressure field across the viewport (highs included, unlike fronts), tinted like the wind
-/// arrows. Toggle via the map legend.
+/// Synoptic weather-front overlay on the world map. The minimap does not show it. It draws surface-analysis
+/// symbols from the synced pressure field through <see cref="FrontComputer"/>.
+///
+/// Each system gets an "H" or "L" letter. The letter sits at the true center of the system when that center
+/// is on screen. Otherwise the letter moves to the edge of the system ellipse that faces the viewport (see
+/// <see cref="Utils.EllipseGeometry.RadiusToward(double,double,double,double,double)"/>). That edge is the
+/// same boundary that a front's leading-edge arc traces. If the edge is also off screen, the layer skips the
+/// letter. Cell radii are large, so a center is often off the map. The letter must never show a system
+/// farther ahead than its influence reaches. The layer draws the letter behind the front geometry.
+///
+/// Each system also gets a procedural contour. A near-stationary or occluded system gets one line. A moving
+/// open-wave low gets a warm front that leads its travel direction and a cold front that trails it. The
+/// warm front tilts poleward and the cold front tilts equatorward (see <see cref="FrontComputer"/>). The
+/// result is the classic Norwegian-cyclone "comma" shape.
+///
+/// Each front draws in two passes:
+///   1. A continuous stroke that bridges every fine-sampled segment, so it follows the curve exactly at any
+///      bend. Angle-lerped icon tiles leave gaps or overlaps at sharp bends.
+///   2. A decoration pass at even on-screen arc-length spacing. Cold fronts get triangles, warm fronts get
+///      half-discs, and stationary or generic occluded fronts alternate both. <see cref="FrontColors"/>
+///      sets the colors.
+///
+/// The layer also draws isobars (<see cref="ComputeIsobars"/>) as faint marching-squares contours behind
+/// everything else. Isobars are constant-pressure lines over the whole combined pressure field in the
+/// viewport. Unlike fronts, they include highs. They use the same tint as the wind arrows. The map legend
+/// toggles the layer.
 /// </summary>
 public class FrontMapLayer : DynamicWindWorldMapLayerBase
 {
     #region Constants and Fields
 
-    private const float TilePx = 32f;     // on-screen spacing between decorations (and stroke/decoration color alternation)
+    // on-screen spacing between decorations (and stroke/decoration color alternation)
+    private const float TilePx = 32f;
     private const float MarkerPx = 48f;   // on-screen size of an H/L letter
     private const float LineWidthPx = 4f;       // stroke width
     private const float SymbolLengthPx = 20f;   // how far a pip/hemicircle bump pokes out from the line
@@ -232,7 +243,7 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
         }
 
         // H / L letters, drawn BEHIND the front lines/decorations below. Cell radii are now large enough
-        // to routinely push a system's true centre off-map, so an off-screen marker falls back to the
+        // to routinely push a system's true center off-map, so an off-screen marker falls back to the
         // system's OWN elliptical edge toward the viewport (the same boundary a front's leading-edge arc
         // traces - FrontComputer.BuildLeadingEdgeArc), not an arbitrary on-screen position: the icon must
         // never read as further "ahead" than the system's actual influence reaches. If even that edge is
@@ -251,7 +262,7 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
                 double dist = Math.Sqrt(dx * dx + dz * dz);
                 if (dist < 1e-6) continue;
                 double edgeR = EllipseGeometry.RadiusToward(m.Radius, m.RadiusMinor, m.Orientation, dx, dz);
-                // Never step PAST the viewport centre: cell radii (15k-30k blocks) routinely exceed the
+                // Never step PAST the viewport center: cell radii (15k-30k blocks) routinely exceed the
                 // distance to it, and an unclamped step would place the marker on the OPPOSITE side of the
                 // map from the actual system - reading as a storm approaching from the wrong direction.
                 if (edgeR > dist) edgeR = dist;
@@ -268,7 +279,7 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
         shader.BindTexture2D("tex2d", texWhite, 0); // restore for the stroke/decoration passes below
 
         // Fronts: every front (Warm/Cold from a moving low's poleward/equatorward sides, Stationary
-        // toward its nearest neighbour, Occluded/ColdOcclusion/WarmOcclusion toward whatever its cold
+        // toward its nearest neighbor, Occluded/ColdOcclusion/WarmOcclusion toward whatever its cold
         // front caught) is an open curve marched from the low - see FrontComputer. Geometry comes from
         // FrontComputer (deterministic, cells-only); this layer only decides how to draw it.
         for (int li = 0; li < lines.Count; li++)
@@ -297,7 +308,8 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
                 double t = (double)j / nFine;
                 FrontComputer.SampleAt(f, t, out double wx, out double wz, out double fa);
                 fas[j] = (float)fa;
-                ToScreen(b, vb, wx, wz, out sxs[j], out sys[j]); // ignore visibility flag; still valid off-screen coords
+                // ignore visibility flag; still valid off-screen coords
+                ToScreen(b, vb, wx, wz, out sxs[j], out sys[j]);
                 if (j > 0)
                 {
                     double dx = sxs[j] - sxs[j - 1], dy = sys[j] - sys[j - 1];

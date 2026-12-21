@@ -1,3 +1,5 @@
+// Harmony patches that couple cloudness and rain to the pressure field, and move the rain pattern with the wind.
+
 using System;
 using System.Reflection;
 using DynamicWind.WindSystem;
@@ -42,7 +44,7 @@ internal static class WeatherCoupling
     // (and the radar's red band). Vanilla already clamps where it needs to (Event_OnGetClimate clamps
     // into RainCloudOverlay/Rainfall) - headroom above 1 is what makes an intense low read as intense.
 
-    // Front-type intensity, matching real synoptic behaviour: occluded > cold > warm > stationary.
+    // Front-type intensity, matching real synoptic behavior: occluded > cold > warm > stationary.
     // Scales the LOW side of the exponent below via WindField.FrontRegimeBiasAt, which is itself
     // StormLikelihood-weighted so an immature low hasn't earned full intensity yet.
     private const double OccludedPrecipMult = 1.4;
@@ -81,12 +83,12 @@ internal static class WeatherCoupling
     // texture rather than one contribution among several.
     //
     // Fix: shift the sample position by the accumulated wind drift before vanilla samples (sampling
-    // UPWIND makes the pattern travel DOWNWIND), cancelling vanilla's own westward term at the same time.
+    // UPWIND makes the pattern travel DOWNWIND), canceling vanilla's own westward term at the same time.
     // Applied to posX/posZ only - `conds`/wgenRain (worldgen rainfall baseline) stay untouched, so a
     // region's underlying climate stays put and only the weather riding over it moves.
     /// <summary>Magnitude of vanilla's own hardcoded WESTWARD pattern drift, in blocks per game-day:
     /// getPrecipNoise's first noise axis is <c>posX/18 + totalDays*18</c>, so a feature holds station at
-    /// <c>posX = 18u - 324t</c>. Subtracted again in the prefix so our wind is the only thing moving it.</summary>
+    /// <c>posX = 18u - 324t</c>. The prefix subtracts it, so the wind is the only thing that moves it.</summary>
     private const double VanillaWestwardDriftPerDay = 324.0;
 
     private static void DriftPrefix(WeatherSystemBase __instance, ref double posX, ref double posZ,

@@ -1,3 +1,5 @@
+// World map layer that draws a grid of wind arrows, tinted by pressure.
+
 using System;
 using DynamicWind.Config;
 using DynamicWind.Utils;
@@ -11,19 +13,21 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Client.MapLayers;
 
 /// <summary>
-/// World-map overlay (full map only, NOT the minimap HUD) drawing wind direction as a fixed 24x24 grid of
-/// arrows. Each arrow samples once per cell, at its world midpoint (player Y): vanilla's raw wind noise via
-/// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed</c>, fed through
-/// <see cref="DynamicWindModCommon.ComputeWindSpeed"/> with <c>applyOcclusion: false</c> - the same true
-/// directional speed <c>GetWindSpeedAt</c> gives, minus the indoor/underground occlusion check (room-registry
-/// flood fill + light lookups), which is meaningless at this scale (a regional overview arrow isn't
-/// "indoors") and is the single biggest per-sample cost once many of the 576 cells land in loaded chunks.
-/// Requires chunk-loaded map region data (<see cref="RequireChunkLoaded"/>), same as the underlying vanilla
-/// wind-speed reader.
+/// World map overlay that draws wind direction as a fixed 24x24 grid of arrows. The minimap HUD does not
+/// show it. Each arrow samples once per cell, at its world midpoint and the player Y.
 ///
-/// Arrow length scales logarithmically with wind speed so low speeds stay legible (base footprint = half a
-/// grid cell); cells with no wind are hidden. Samples are recomputed a few times per second and cached, so
-/// per-frame cost stays low.
+/// The sample starts from the raw vanilla wind noise
+/// (<c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed</c>). It then goes through
+/// <see cref="DynamicWindModCommon.ComputeWindSpeed"/> with <c>applyOcclusion: false</c>. The result is the
+/// directional speed that <c>GetWindSpeedAt</c> gives, without the indoor and underground occlusion check.
+/// That check (room-registry flood fill and light lookups) has no meaning at this scale, because a regional
+/// arrow is never indoors. It is also the largest cost per sample when many of the 576 cells are in loaded
+/// chunks. The layer needs chunk-loaded map region data (<see cref="RequireChunkLoaded"/>), as the vanilla
+/// wind-speed reader does.
+///
+/// Arrow length scales logarithmically with wind speed, so low speeds stay legible. The base footprint is
+/// half a grid cell. Cells with no wind show no arrow. The layer resamples every 0.5 s and caches the
+/// result, so the cost per frame stays low.
 /// </summary>
 public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
 {
@@ -38,12 +42,12 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
     private int arrowTexId;
     private readonly Matrixf mvMat = new();
 
-    // Pressure tint endpoints (arrow art is greyscale; rgbaIn multiplies it).
+    // Pressure tint endpoints (arrow art is grayscale; rgbaIn multiplies it).
     private static readonly Vec4f LowColor = FrontColors.WarmCrimson; // shared with warm-front rendering
     private static readonly Vec4f HighColor = FrontColors.ColdBlue; // shared with cold-front rendering
 
     // Per-cell cache (index = row*Grid + col), sampled over the world-view bounds at the time of the
-    // last Resample. The render grid itself is screen-fixed; between resamples we re-map each fixed
+    // last Resample. The render grid itself is screen-fixed; between resamples the layer re-maps each fixed
     // screen slot onto the nearest cell of THIS cached world grid (see NearestCachedIndex), so panning
     // the map shifts which cached measurement each stationary arrow shows, at full frame rate.
     private readonly float[] cAngle = new float[Grid * Grid];
@@ -67,7 +71,8 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
         weather = capi.ModLoader.GetModSystem<WeatherSystemClient>();
         quadModel = capi.Render.UploadMesh(QuadMeshUtil.GetQuad());
         arrowTexId = LoadIconTexture(capi, "wind-direction");
-        RestoreActiveState(cfg?.WindDirectionMapLayerVisibleByDefault ?? false); // hidden by default; the map legend can still toggle it
+        // hidden by default; the map legend can still toggle it
+        RestoreActiveState(cfg?.WindDirectionMapLayerVisibleByDefault ?? false);
     }
 
     #endregion
@@ -110,7 +115,7 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
                 float px = renderX + (float)((col + 0.5) * cellW);
                 float py = renderY + (float)((row + 0.5) * cellH);
 
-                shader.Uniform("rgbaIn", cColor[idx]); // pressure tint (multiplies greyscale art)
+                shader.Uniform("rgbaIn", cColor[idx]); // pressure tint (multiplies grayscale art)
                 mvMat.Set(capi.Render.CurrentModelviewMatrix)
                     .Translate(px, py, 60f)
                     .RotateZ(cAngle[idx])
@@ -185,7 +190,7 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
                 cVScale[idx] = (float)vfrac;
 
                 // Pressure tint: low (+) -> crimson, high (-) -> sky blue, neutral -> white. The map is a
-                // horizontal slice, so we use the 2D field WITHOUT the vertical altitude lapse (which is
+                // horizontal slice, so the tint uses the 2D field WITHOUT the vertical altitude lapse (which is
                 // a per-Y effect - adding it here just washes every tile by a constant playerY offset).
                 double p = field?.CellPressureAt(wx, wz, th) ?? 0.0;
                 float t = (float)Math.Min(1.0, Math.Abs(p));

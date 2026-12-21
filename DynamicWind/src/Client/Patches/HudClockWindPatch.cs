@@ -1,3 +1,5 @@
+// Optional patch that makes the HUD Clock wind readout show the directional wind of this mod.
+
 using System;
 using System.Reflection;
 using DynamicWind.WindSystem;

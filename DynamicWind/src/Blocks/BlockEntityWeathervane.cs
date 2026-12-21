@@ -1,3 +1,5 @@
+// Block entity for the weathervane. The client renderer turns the arrow to the wind.
+
 using DynamicWind.Client.Render;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -15,7 +17,7 @@ public class BlockEntityWeathervane : BlockEntityVaneBase
 {
     // The model has two top-level groups: "stationary" (post + compass letters, baked statically, handled
     // by the base class) and "rotating" (the wind-tracking arrow assembly, drawn by WeathervaneRenderer
-    // rotated about the block centre).
+    // rotated about the block center).
     private static readonly string[] ArrowElements = { "rotating/*" };
 
     protected override AssetLocation ShapeLocation => new("dynamicwind", "shapes/block/weathervane.json");

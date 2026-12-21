@@ -1,3 +1,5 @@
+// Shared base for the weathervane and rotorvane block entities: mesh setup, wind query and renderer registration.
+
 using System.Text;
 using DynamicWind.WindSystem;
 using Vintagestory.API.Client;
@@ -12,7 +14,7 @@ namespace DynamicWind.Blocks;
 /// compass-letter mesh into the block model and hand a separate "rotating" mesh off to a client-side
 /// <see cref="IRenderer"/> that eases its yaw toward the current wind bearing (shared math lives in
 /// <see cref="WindSystem.VaneWind"/> - see that class for the underground/undergroundWindmills occlusion
-/// gate both vanes honour). Subclasses supply the shape asset, the debug/registration names used for
+/// gate both vanes honor). Subclasses supply the shape asset, the debug/registration names used for
 /// tesselation, and how to build their own renderer - which may tesselate additional meshes beyond the
 /// shared base (e.g. the rotorvane's spinner) - via <see cref="CreateRenderer"/>.
 /// </summary>
@@ -61,7 +63,8 @@ public abstract class BlockEntityVaneBase : BlockEntity
         MarkDirty(true); // re-tesselate now that baseMesh is ready (so the rotating parts aren't baked statically)
     }
 
-    /// <summary>Yaw (radians) for the rotating assembly to point downwind; NaN when calm/occluded (hold position).</summary>
+    /// <summary>Yaw (radians) for the rotating assembly to point downwind; NaN when calm/occluded (hold
+    /// position).</summary>
     public float GetTargetYaw()
     {
         SampleWind(out float targetYaw, out _);
@@ -131,6 +134,7 @@ public abstract class BlockEntityVaneBase : BlockEntity
         OnDisposeExtras();
     }
 
-    /// <summary>Hook for subclass-only teardown beyond the shared renderer dispose (e.g. rotorvane's sound loop).</summary>
+    /// <summary>Hook for subclass-only teardown beyond the shared renderer dispose (e.g. rotorvane's sound
+    /// loop).</summary>
     protected virtual void OnDisposeExtras() { }
 }

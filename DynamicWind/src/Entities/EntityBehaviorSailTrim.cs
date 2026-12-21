@@ -1,3 +1,5 @@
+// Entity behavior that makes the sail of a sailboat trimmable and drives the sail animations.
+
 using System;
 using DynamicWind.Config;
 using DynamicWind.Patches;
@@ -22,7 +24,7 @@ namespace DynamicWind.Entities;
 /// The swing itself is driven through a real shape <c>Animation</c> (<see cref="SwingAnimCode"/>, added by
 /// <c>patches/boat-sailed-shape.json</c>), scrubbed via <c>RunningAnimation.CurrentFrame</c> - exactly the
 /// technique vanilla itself uses for the weathervane flag. The mast/yard/sail-root swing itself, and the
-/// billow effect, are hand-authored in the modelling tool (<c>tools/keyframegen/starting-point.json</c> is
+/// billow effect, are hand-authored in the modeling tool (<c>tools/keyframegen/starting-point.json</c> is
 /// the checked-in export); <c>tools/keyframegen</c> only bakes the clew ropes' aim-and-stretch solve on top
 /// of that, since the authoring tool has no way to track a fixed hull anchor point through the swing.
 ///
@@ -54,7 +56,8 @@ public class EntityBehaviorSailTrim : EntityBehavior
     private const float BillowEaseRatePerSec = 1.5f;
 
     private const float SailboatTrimStepDeg = 1.0f;
-    private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6; // selection boxes fire about once every six frames
+    // selection boxes fire about once every six frames
+    private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6;
 
     // SelectionBox and keyboard input share this rate so trim speed feels the same regardless of input method.
     private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 30deg/sec
@@ -95,7 +98,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
         private set => entity.WatchedAttributes.SetFloat(SailAngleAttr, value);
     }
 
-    // Exposed for `/dwind sail`, which needs to see each link of the chain to localise a fault.
+    // Exposed for `/dwind sail`, which needs to see each link of the chain to localize a fault.
     public sbyte TrimIntent => trimIntent;
     public bool SwingAnimationActive =>
         entity.AnimManager?.Animator != null && entity.AnimManager.IsAnimationActive(SwingAnimCode);
@@ -120,7 +123,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
     // LoadAnimator) or reuse a cached one (AnimationCache.LoadAnimatorCached, keyed only by
     // `entity.Code + shape base path` - NOT by sailPosition). Since EntityBoat's own clone never flips
     // that flag, every re-tessellation after the FIRST ever hits the cache and reuses whichever sail
-    // branch's RootPoses/RootElems got cached first - elements unique to any other branch (our
+    // branch's RootPoses/RootElems got cached first - elements unique to any other branch (the
     // per-branch clew ropes, billow's panel elements) then never receive a pose at all and render at raw
     // rest geometry. Force-clearing the cache on every sailPosition change makes the next tessellation
     // take the LoadAnimator (non-cached, correct) path instead.

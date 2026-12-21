@@ -1,3 +1,5 @@
+// Block entity for the rotorvane: a weathervane whose rotating part carries a 12-bladed spinner.
+
 using System;
 using System.Text;
 using DynamicWind.Client.Render;
@@ -107,7 +109,8 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
     /// (single-player pause suspends the client's own game tick along with the internal server it's
     /// stepping), so relying on that listener to notice <c>IsGamePaused</c> and pause the loop never runs -
     /// the sound keeps looping into the frozen background. The engine's own pause/resume event fires
-    /// directly from <c>ClientMain.PauseGame</c>, independent of the tick loop, so it still reaches us.</summary>
+    /// directly from <c>ClientMain.PauseGame</c>, independent of the tick loop, so it still reaches this
+    /// handler.</summary>
     private void OnPauseResume(bool isPaused)
     {
         if (sound == null || sound.IsDisposed) return;

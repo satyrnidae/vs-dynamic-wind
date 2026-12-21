@@ -1,3 +1,5 @@
+// Mod configuration. The same class is the JSON config file and the network packet.
+
 using System;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;

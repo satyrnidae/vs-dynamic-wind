@@ -1,3 +1,5 @@
+// Unit tests for the angle interpolation helpers in AngleMath.
+
 using System;
 using DynamicWind.Utils;
 using Xunit;

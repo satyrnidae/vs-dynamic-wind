@@ -1,3 +1,5 @@
+// Unit tests for the tile and time-bucket cache in ThermalCache.
+
 using DynamicWind.TerrainSystem;
 using Xunit;
 

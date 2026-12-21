@@ -1,3 +1,5 @@
+// Near-surface temperature anomaly from terrain and water, which drives the sea breeze.
+
 using System;
 using DynamicWind.WindSystem;
 using Vintagestory.API.Common;
@@ -31,7 +33,7 @@ namespace DynamicWind.TerrainSystem;
 internal static class TerrainThermal
 {
     /// <summary>Nominal peak magnitude of the anomaly, in deg C - a strong land/water contrast reads about
-    /// this far from ambient. Callers that need a normalised [-1, 1] shape divide by it.</summary>
+    /// this far from ambient. Callers that need a normalized [-1, 1] shape divide by it.</summary>
     public const double Amplitude = 6.0;
     private const double WaterFullDepth = 20.0; // blocks of depth for full contribution
 

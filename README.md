@@ -27,7 +27,7 @@ and links the rest of the world to it.
   Lows turn counter-clockwise. Highs turn clockwise. Cells are large (15,000 to 30,000
   blocks). They drift with the wind, spread out, and fade.
 - **Additive speed.** Vanilla wind speed stays as the baseline. Pressure systems add
-  speed on top of it. Calm weather cannot set wind to zero everywhere.
+  speed to it. Calm weather cannot set wind to zero everywhere.
 - **Sea breeze.** Land and water have different temperatures. Wind blows toward the
   warmer air. The effect reverses at night. The wind direction changes, but the average
   wind speed does not.
@@ -62,7 +62,7 @@ and links the rest of the world to it.
 All layers show on the full world map only. Each layer has a toggle in the map legend.
 
 - **Wind arrows.** Arrow direction is wind direction. Arrow length is wind speed.
-  Colour shows pressure: red is low, blue is high.
+  Color shows pressure: red is low, blue is high.
 - **Fronts and isobars.** Fronts show as lines with symbols. Blue triangles are cold
   fronts. Red half-circles are warm fronts. Purple lines are occluded fronts. Isobars
   show pressure rings around every system.
@@ -78,7 +78,7 @@ All layers show on the full world map only. Each layer has a toggle in the map l
 - **Angle-based thrust.** Thrust depends on wind speed and on the angle between the wind
   and the sail. A tailwind gives a bonus. A headwind gives a penalty. A well-set sail on a
   crosswind gives a small bonus. A fully feathered sail gives almost no thrust.
-  Sailing straight into the wind is slow. Tacking is not modelled.
+  Sailing straight into the wind is slow. The mod does not model tacking.
 - **Visuals.** The mast, the yard, and the clew ropes move with the trim. The sail
   fills with wind. The weathervane flag on the mast shows wind direction.
 
@@ -127,10 +127,10 @@ Strengths, rates, sizes, and angles are fixed in the code. They are not settings
 - **Requires** Algernon's Terrain Sampler.
 - **Works well with** ConfigLib (optional, for the settings GUI) and memzuuu's
   SailboatHotkeys.
-- Every world-modifying patch resolves its target defensively and no-ops with a log
-  message if it can't find what it expects, so a game update shouldn't be able to crash
-  the mod outright (though its wind-direction and coupling features may silently stop
-  applying until updated).
+- Every patch that changes the world checks its target first. If the target is
+  missing, the patch logs a message and does nothing. A game update therefore should not
+  crash the mod. The wind direction and weather coupling features may stop working
+  without an error until the mod is updated.
 
 ## Building from source
 
@@ -147,7 +147,7 @@ unzip -o -j path/to/algernonsterrainsampler_*.zip AlgernonsTerrainSampler.dll -d
 dotnet build
 ```
 
-Build output lands in `bin/Debug/Mods/mod/`. To produce a distributable zip, run
+The build writes its output to `bin/Debug/Mods/mod/`. To produce a distributable zip, run
 `./build.sh` (or `build.ps1` on Windows), which uses Cake to package a release under
 `Releases/`.
 

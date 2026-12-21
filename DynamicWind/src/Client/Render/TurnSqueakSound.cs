@@ -1,3 +1,5 @@
+// One-shot squeak sound that a vane plays when it starts to turn to a new wind bearing.
+
 using System;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -30,7 +32,8 @@ internal sealed class TurnSqueakSound
         this.pos = pos;
     }
 
-    /// <summary>Call once per unpaused frame with the vane's current eased yaw and its target yaw (may be NaN).</summary>
+    /// <summary>Call once per unpaused frame with the vane's current eased yaw and its target yaw (may be
+    /// NaN).</summary>
     public void Update(float currentYaw, float target)
     {
         float delta = float.IsNaN(target) ? 0f : GameMath.AngleRadDistance(currentYaw, target);

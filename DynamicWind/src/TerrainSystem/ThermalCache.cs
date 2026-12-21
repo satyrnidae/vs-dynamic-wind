@@ -1,3 +1,5 @@
+// Thread-safe cache that stores slow terrain lookups by coarse tile and time bucket.
+
 using System;
 using System.Collections.Generic;
 using DynamicWind.WindSystem;

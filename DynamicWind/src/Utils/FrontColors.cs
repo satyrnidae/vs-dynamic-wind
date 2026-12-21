@@ -1,3 +1,5 @@
+// Color palette for weather fronts and pressure tints on the map layers.
+
 using Vintagestory.API.MathTools;
 
 namespace DynamicWind.Utils;

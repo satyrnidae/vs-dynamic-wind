@@ -1,3 +1,5 @@
+// Unit tests for the 2D vector helpers in Vec2Math.
+
 using DynamicWind.Utils;
 using Xunit;
 

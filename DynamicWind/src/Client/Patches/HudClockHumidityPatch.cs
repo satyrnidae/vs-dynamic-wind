@@ -1,3 +1,5 @@
+// Optional patch that adds a relative humidity line to the HUD Clock mod.
+
 using System;
 using System.Collections;
 using System.Linq;
@@ -15,24 +17,24 @@ namespace DynamicWind.Client.Patches;
 /// Optional runtime patch adding a dedicated "RH: NN%" line to the locally-installed third-party "HUD
 /// Clock" mod (modid <see cref="HudClockWindPatch.HudClockModId"/>), sitting alongside
 /// <see cref="HudClockWindPatch"/> (wind) rather than replacing HUD Clock's own existing "Rainfall" line
-/// (which already reflects our humidity for free once <see cref="DynamicWindModCommon.OnGetClimate"/>
+/// (which already reflects the humidity of this mod once <see cref="DynamicWindModCommon.OnGetClimate"/>
 /// blends it into live <c>Rainfall</c> - see CLAUDE.md humidity design notes).
 ///
 /// HUD Clock's lines are driven by a closed, internal <c>MainHudLineKey</c> enum: <c>VisibleLineKeys()</c>
 /// (a yield-iterator) decides which keys are visible, <c>GetLineText(key)</c> switches on the key for
 /// display text, and <c>LineKeyToElementName(key)</c> turns a key into a GUI element name (a plain string
-/// concat, safe for any value). We splice in a synthetic key value the mod's own enum never declares
+/// concat, safe for any value). The patch splices in a synthetic key value the mod's own enum never declares
 /// (<see cref="SyntheticKeyValue"/>) via two postfixes:
 ///   1. <c>VisibleLineKeys()</c> - appends the synthetic key when enabled. Because the real return type
-///      (<c>IEnumerable&lt;MainHudLineKey&gt;</c>) is an internal enum we can't reference at compile time,
+///      (<c>IEnumerable&lt;MainHudLineKey&gt;</c>) is an internal enum that this mod cannot reference at compile time,
 ///      the postfix parameter is the non-generic <see cref="IEnumerable"/>, and the splice itself uses
 ///      <c>Enumerable.Append&lt;T&gt;</c> invoked reflectively so the replacement's runtime type still
 ///      genuinely implements the caller's expected generic interface (required - the caller's foreach was
 ///      compiled against that exact type).
 ///   2. <c>GetLineText(key)</c> - <c>key</c> is declared <see cref="object"/> (Harmony boxes/widens
-///      automatically for inaccessible value types); returns our formatted text for the synthetic value.
+///      automatically for inaccessible value types); returns the formatted text for the synthetic value.
 /// <c>LineKeyToElementName</c> needs no patch - its plain string-concat implementation already produces a
-/// stable, unique name for any integer value, including ours.
+/// stable, unique name for any integer value, including the synthetic one.
 ///
 /// This is the most fragile patch in the feature (it reaches past simple text overwrites into HudClock's
 /// iterator-driven layout mechanism via reflection), so - like <see cref="Compat.ImmersiveBodyTemperatureCompat"/>
@@ -41,8 +43,8 @@ namespace DynamicWind.Client.Patches;
 /// call so it can be toggled off without a restart.
 ///
 /// Known caveat, not fixed here: HUD Clock's own <c>MainHudViewModel.IsEmpty</c> (which decides whether the
-/// whole clock HUD closes) only checks its fixed set of built-in "IsXVisible" flags, not our synthetic line
-/// - a player who disables every other HUD Clock line would see the HUD stay closed even with ours
+/// whole clock HUD closes) only checks its fixed set of built-in "IsXVisible" flags, not the synthetic line.
+/// A player who disables every other HUD Clock line sees the HUD stay closed even with the humidity line
 /// "visible." Narrow edge case (requires disabling literally everything else in HUD Clock's settings); not
 /// worth a further patch into <c>IsEmpty</c>.
 /// </summary>

@@ -1,3 +1,5 @@
+// HUD graph that scrolls the sailboat wind, trim and combined thrust terms over the last 10 seconds.
+
 using System.Collections.Generic;
 using Cairo;
 using DynamicWind.Entities;
@@ -127,7 +129,7 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         if (mount is not EntityBoat boat) status = "not sitting in a sailboat";
         else
         {
-            // Prefer the behaviour's once-per-tick cache over recomputing: GetWindSpeedAt runs the whole
+            // Prefer the behavior's once-per-tick cache over recomputing: GetWindSpeedAt runs the whole
             // OnGetWindSpeed hook chain (front excess, orographic, occlusion), and this draw runs every
             // rendered frame while open - recomputing from scratch would triple up on that cost alongside
             // SailboatWind.Postfix's own per-tick call.

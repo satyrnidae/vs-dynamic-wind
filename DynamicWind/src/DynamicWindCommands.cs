@@ -1,3 +1,5 @@
+// Server chat commands for debugging: /dwind debug, /dwind cells and /dwind sail.
+
 using System;
 using System.Linq;
 using System.Text;
@@ -16,8 +18,8 @@ namespace DynamicWind;
 
 /// <summary>Server debug/inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c>, <c>/dwind sail</c>.
 /// Client-side counterparts (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) live in
-/// <c>Client/SailDiagnosticsCommands</c> - separate command trees since server (<c>/</c>) and client (<c>.</c>) chat commands are registered on
-/// different APIs, but bundled under the same <c>dwind</c> root name for parity.</summary>
+/// <c>Client/SailDiagnosticsCommands</c> - separate command trees since server (<c>/</c>) and client (<c>.</c>) chat
+/// commands are registered on different APIs, but bundled under the same <c>dwind</c> root name for parity.</summary>
 internal static class DynamicWindCommands
 {
     #region Registration
@@ -75,7 +77,7 @@ internal static class DynamicWindCommands
 
     /// <summary>
     /// Reports the whole sail-trim chain for the boat the caller is sitting on, so a broken control traces
-    /// to a specific link rather than a guess: is the behaviour attached (entity patch applied), is the
+    /// to a specific link rather than a guess: is the behavior attached (entity patch applied), is the
     /// baked <c>rotatesail</c> swing animation active (shape patch applied), and is the angle actually
     /// moving when a key is held. Server-side state only - the client runs its own copy for rendering.
     /// </summary>

@@ -1,3 +1,5 @@
+// Unit tests for PatchGuard, which lets a patch that both sides apply attach only once per process.
+
 using DynamicWind.Patches;
 using Xunit;
 

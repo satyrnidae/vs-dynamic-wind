@@ -1,3 +1,5 @@
+// Registers the block, block entity and entity behavior classes of the mod on both sides.
+
 using DynamicWind.Blocks;
 using DynamicWind.Entities;
 using Vintagestory.API.Common;
@@ -6,7 +8,7 @@ namespace DynamicWind;
 
 /// <summary>
 /// Universal content registration (loads on both sides, unlike the field/sim systems). Registers the
-/// mod's block/block entity classes referenced by blocktype JSON, plus the entity behaviours its asset
+/// mod's block/block entity classes referenced by blocktype JSON, plus the entity behaviors its asset
 /// patches attach to vanilla entities.
 /// </summary>
 public class DynamicWindContent : ModSystem

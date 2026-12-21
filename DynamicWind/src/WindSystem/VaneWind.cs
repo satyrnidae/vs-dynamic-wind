@@ -1,3 +1,5 @@
+// Shared wind math for the vane block entities: occlusion gate, target yaw and speed.
+
 using System;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -11,8 +13,9 @@ namespace DynamicWind.WindSystem;
 /// </summary>
 internal static class VaneWind
 {
-    /// <summary>Same cave/undergroundWindmills gate windmill rotors use (<c>BEBehaviorWindmillRotor.CheckWindSpeed</c>):
-    /// a vane buried in a cave or otherwise not sky-exposed catches no wind.</summary>
+    /// <summary>Same cave/undergroundWindmills gate windmill rotors use
+    /// (<c>BEBehaviorWindmillRotor.CheckWindSpeed</c>): a vane buried in a cave or otherwise not sky-exposed catches no
+    /// wind.</summary>
     public static bool IsOccluded(ICoreAPI api, BlockPos pos)
     {
         return api.World.BlockAccessor.GetLightLevel(pos, EnumLightLevelType.OnlySunLight) < 5

@@ -1,3 +1,5 @@
+// Client renderer that turns the weathervane arrow to point downwind.
+
 using DynamicWind.Blocks;
 using Vintagestory.API.Client;
 using Vintagestory.API.MathTools;
@@ -8,7 +10,7 @@ namespace DynamicWind.Client.Render;
 /// Renders the rotating upper portion (the arrow) of a weathervane, easing its yaw each frame toward the
 /// current wind direction so it points DOWNWIND (away from the wind source). The static base + compass
 /// letters are baked into the block model; only the arrow is drawn here, rotated about the block's
-/// vertical centre axis.
+/// vertical center axis.
 /// </summary>
 public class WeathervaneRenderer : VaneRendererBase
 {

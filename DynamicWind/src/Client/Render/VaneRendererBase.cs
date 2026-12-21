@@ -1,3 +1,5 @@
+// Shared base for the vane renderers: mesh upload, yaw easing and drawing.
+
 using Vintagestory.API.Client;
 using Vintagestory.API.MathTools;
 
@@ -5,7 +7,7 @@ namespace DynamicWind.Client.Render;
 
 /// <summary>
 /// Shared by <see cref="WeathervaneRenderer"/> and <see cref="RotorvaneRenderer"/>: both draw one or more
-/// meshes centred on a block position, rotated about the vertical axis by an eased yaw, using the same
+/// meshes centered on a block position, rotated about the vertical axis by an eased yaw, using the same
 /// prepared-standard-shader/blend-state setup. Subclasses drive their own yaw-easing/mesh selection and
 /// call <see cref="BeginRender"/>/<see cref="BuildYawMatrix"/>/<see cref="EndRender"/> around their
 /// <c>RenderMesh</c> calls.
@@ -39,7 +41,7 @@ public abstract class VaneRendererBase : IRenderer
         return prog;
     }
 
-    /// <summary>Translate-rotate-translate matrix centred on this vane's block and rotated by
+    /// <summary>Translate-rotate-translate matrix centered on this vane's block and rotated by
     /// <paramref name="yaw"/>, relative to the given camera position. Callers may chain further transforms
     /// (e.g. the rotorvane's spinner hub) onto the returned matrix before reading <c>.Values</c>.</summary>
     protected Matrixf BuildYawMatrix(Vec3d cam, float yaw)

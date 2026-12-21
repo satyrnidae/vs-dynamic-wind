@@ -1,3 +1,5 @@
+// Server pressure simulation: spawns, moves, evolves and expires the pressure cells on its own thread.
+
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -19,7 +21,7 @@ namespace DynamicWind.WindSystem;
 /// Writes directly into the shared <see cref="WindField"/> the hook reads.
 ///
 /// Runs on its own dedicated thread (see <see cref="Start"/>/<see cref="Stop"/>) rather than the main
-/// server tick - the per-cell math (advection, occlusion's O(n^2) neighbour search, weather-feedback
+/// server tick - the per-cell math (advection, occlusion's O(n^2) neighbor search, weather-feedback
 /// climate sampling) is the dominant cost of this mod and has no reason to compete with the main tick
 /// for CPU time. World queries here (Calendar, GetClimateAt via ThermalCache, the terrain sampler) are
 /// already tolerated off the main thread elsewhere in this mod (see ThermalCache's own thread-safety
@@ -45,7 +47,8 @@ public class WindFieldSimulation
     private const double MaxStrength = 3.0;
     private const double MinStrength = 0.04;             // below this a cell has dispersed away
     private const double MaxRadius = 80000.0;
-    private const double DespawnMargin = 30000.0; // a cell despawns once it's farther than this PLUS its own radius (toward the player) from EVERY online player
+    // a cell despawns once it's farther than this PLUS its own radius (toward the player) from EVERY online player
+    private const double DespawnMargin = 30000.0;
 
     // Former DynamicWindConfig tunables, now fixed constants (see DynamicWindConfig's class remarks).
     private const float LowSpawnRatePerDay = 1.5f;
@@ -117,18 +120,18 @@ public class WindFieldSimulation
     // Occlusion: a single low's (faster) cold front physically catching up to another pressure cell (low
     // or high) on its equatorward side - a real two-cell event, not a fixed ratio against its own warm
     // front or an age timer. The cold front's reach must clear OcclusionCatchMinReach before a catch can
-    // trigger (a freshly-spawned cell's own radius can already overlap a neighbour at reach=1, since
+    // trigger (a freshly-spawned cell's own radius can already overlap a neighbor at reach=1, since
     // cells are deliberately sized to overlap into broad blobs - this guards against an instant catch).
     // Growth rate on a side scales with |delta AirMassTemp| to whatever cell sits there: a small delta
     // (similar air masses) barely slows the base rate; a large one (starkly different air masses) slows
     // it a lot - see DeltaTSlowdownScale.
     private const float OcclusionCatchMinReach = 1.15f;
-    private const double OcclusionCatchRadiusFactor = 0.6;       // catch when dist <= this x ColdFrontReach x own radius + ...
+    private const double OcclusionCatchRadiusFactor = 0.6;       // catch dist <= this x reach x own radius + ...
     private const double OcclusionCatchTargetRadiusFactor = 0.3; // ... this x the caught cell's own radius
-    private const float OcclusionNeighbourMinStrength = 0.15f;   // ignore trivial/dying cells as catch targets or reach-growth references
-    private const double DeltaTSlowdownScale = 1.5;               // reach growth divided by (1 + this x |delta AirMassTemp|)
+    private const float OcclusionNeighbourMinStrength = 0.15f;   // weaker cells are not catch or reach targets
+    private const double DeltaTSlowdownScale = 1.5;               // growth / (1 + this x |delta AirMassTemp|)
     private const double OccludedVisualHours = 8.0;      // how long it renders as the occluded symbol
-    private const double OcclusionDeathSpeedup = 0.4;    // remaining lifetime is cut to this fraction - occluded lows die out faster
+    private const double OcclusionDeathSpeedup = 0.4;    // occlusion cuts the remaining lifetime to this
     private const float OcclusionAftermathStormLikelihood = 0.1f; // storms drop hard once occluded
 
     #endregion
@@ -327,14 +330,13 @@ public class WindFieldSimulation
 
         if (!HasPlayers)
         {
-            // Pause the sim entirely when nobody's online - same idea as the world tick itself pausing:
-            // no advection, occlusion, weather feedback, spawning, or despawning happens. Still re-anchor
-            // so the stale gap doesn't accumulate: without this, once the field's anchor sat idle for a
-            // long real-world stretch, the next Advect would extrapolate every cell's effective position
-            // across that entire gap using its last-known velocity, then jump it there in one tick - the
-            // same "teleporting on reload" failure loadedPendingReanchor exists to avoid, just for an
-            // empty-server gap instead of a save/load gap. Cells keep their frozen X/Z; only the anchor
-            // moves, so nothing actually appears to move until the sim resumes.
+            // Pause the sim when nobody is online, as the world tick itself pauses. No advection, occlusion,
+            // weather feedback, spawning or despawning happens. The anchor still moves, so the stale gap
+            // does not accumulate. Without that, after a long idle stretch the next Advect would extrapolate
+            // every cell across the whole gap with its last velocity and jump it there in one tick. That is
+            // the "teleport on reload" failure that loadedPendingReanchor prevents, here for an empty-server
+            // gap instead of a save/load gap. Cells keep their frozen X/Z, and only the anchor moves, so
+            // nothing appears to move until the sim resumes.
             lock (field.CellsLock)
             {
                 field.AnchorHours = now;
@@ -573,17 +575,19 @@ public class WindFieldSimulation
         : 1.0;
 
     /// <summary>
-    /// Grows each low's <see cref="PressureCell.ColdFrontReach"/>/<see cref="PressureCell.WarmFrontReach"/>
-    /// every hour (rate modulated by <see cref="ReachGrowthMult"/> against whatever cell sits on that
-    /// side), then checks whether the low's advancing cold front has physically CAUGHT another pressure
-    /// cell (low or high) on its equatorward side - real occlusion is a cyclone's cold front overtaking
-    /// the boundary ahead of it, a genuine two-cell event, not a fixed ratio against its own warm front or
-    /// an age timer. Once caught (and only once - <see cref="PressureCell.OccludedUntilTotalHours"/> is a
-    /// one-shot latch), the temperature difference between the catching low and the cell it caught decides
-    /// the occlusion's character (<see cref="PressureCell.OcclusionKind"/>): the catching air colder than
-    /// or equal to the caught cell's behaves like a cold front (kind = cold), warmer behaves like a warm
-    /// front (kind = warm) - matching real synoptic classification. Storm likelihood then drops hard and
-    /// remaining lifetime is cut short, same as before.
+    /// Grows <see cref="PressureCell.ColdFrontReach"/> and <see cref="PressureCell.WarmFrontReach"/> of each
+    /// low every hour. <see cref="ReachGrowthMult"/> sets the rate against the cell on that side.
+    ///
+    /// The method then checks whether the advancing cold front of the low has caught another pressure cell
+    /// (low or high) on its equatorward side. Real occlusion is the cold front of a cyclone that overtakes
+    /// the boundary ahead of it. It is a two-cell event, not a fixed ratio against the warm front and not
+    /// an age timer. <see cref="PressureCell.OccludedUntilTotalHours"/> is a one-shot latch, so a cell
+    /// occludes only once.
+    ///
+    /// After a catch, the temperature difference between the two cells sets
+    /// <see cref="PressureCell.OcclusionKind"/>, as in real synoptic classification. If the catching air is
+    /// colder than or equal to the caught cell, the kind is cold. If it is warmer, the kind is warm. Storm
+    /// likelihood then drops hard, and the remaining lifetime gets shorter.
     /// </summary>
     private void ApplyOcclusion(double now, double dGameHours)
     {
@@ -745,9 +749,9 @@ public class WindFieldSimulation
 
     /// <summary>
     /// True if the nearest online player is farther than <see cref="DespawnMargin"/> PLUS the cell's own
-    /// effective radius toward that player from the cell's centre - a system that's drifted this far off
+    /// effective radius toward that player from the cell's center - a system that's drifted this far off
     /// nobody's business isn't going to be seen or felt, so let it despawn rather than simulate it
-    /// forever. The radius term means a large cell's edge (not just its centre) has to clear the margin
+    /// forever. The radius term means a large cell's edge (not just its center) has to clear the margin
     /// before it despawns. Only called from <see cref="Expire"/> after a <see cref="HasPlayers"/> guard,
     /// so an empty player list never reaches here. Reads the lock-free <see cref="playerSnapshot"/> rather
     /// than <see cref="IWorldAccessor.AllOnlinePlayers"/> directly, since this runs on the dedicated sim
@@ -837,7 +841,8 @@ public class WindFieldSimulation
             double jetAng = field.SeasonalBiasMaxAngle * field.SeasonalBiasZ;
             float estimatedAirMassTemp = ComputeAirMassTemp(cx, cz);
             double travelAngle = AirMassBiasedAngle(jetAng, cz, estimatedAirMassTemp);
-            double fx = Math.Cos(travelAngle), fz = Math.Sin(travelAngle); // downwind unit vector along the EXPECTED path
+            // downwind unit vector along the EXPECTED path
+            double fx = Math.Cos(travelAngle), fz = Math.Sin(travelAngle);
 
             // Advection speed in blocks/hour along the bearing, scaled by base strength.
             double advect = RandomIn(SpawnAdvectSpeedMin, SpawnAdvectSpeedMax)
@@ -931,7 +936,8 @@ public class WindFieldSimulation
         {
             var pos = new BlockPos((int)x, sapi.World.SeaLevel, (int)z, 0);
             float seasonRel = sapi.World.Calendar.GetSeasonRel(pos); // hemisphere-aware
-            seasonWarmth = TerrainSystem.TerrainThermal.SummerWarmth(seasonRel); // +1 that hemisphere's midsummer, -1 midwinter
+            // +1 that hemisphere's midsummer, -1 midwinter
+            seasonWarmth = TerrainSystem.TerrainThermal.SummerWarmth(seasonRel);
         }
         catch (Exception e)
         {
@@ -946,7 +952,7 @@ public class WindFieldSimulation
 
     /// <summary>
     /// Pick a RANDOM online player's position as the anchor for one spawn. Averaging all players
-    /// into a single centre would, in multiplayer, drop systems in the empty middle between distant
+    /// into a single center would, in multiplayer, drop systems in the empty middle between distant
     /// players; choosing a random player each call instead scatters systems around every player's area
     /// over time (and is identical to "the player" in singleplayer). Reads <see cref="playerSnapshot"/>
     /// rather than <see cref="IWorldAccessor.AllOnlinePlayers"/> directly - see its doc comment.

@@ -1,3 +1,5 @@
+// Unit tests for the elliptical pressure-cell footprint math in EllipseGeometry.
+
 using System;
 using DynamicWind.PressureSystem;
 using DynamicWind.Utils;

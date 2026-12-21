@@ -1,3 +1,5 @@
+// Process-wide record that lets a patch that both sides apply attach only once.
+
 using System.Collections.Generic;
 
 namespace DynamicWind.Patches;

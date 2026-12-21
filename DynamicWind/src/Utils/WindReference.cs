@@ -1,3 +1,5 @@
+// The reference wind speed that the mod treats as 100%.
+
 namespace DynamicWind.Utils;
 
 /// <summary>The wind speed magnitude treated as "100%" throughout the mod (vane turn rate, rotorvane

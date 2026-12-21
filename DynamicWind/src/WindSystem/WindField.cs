@@ -1,3 +1,5 @@
+// Deterministic wind field. The server and the client evaluate it from the same synced state.
+
 using System;
 using System.Collections.Generic;
 using DynamicWind.Network;
@@ -140,7 +142,7 @@ public class WindField
     /// +1 at a north pole, -1 at a south pole, 0 at an equator. Set per side once the calendar is ready.
     /// Vintage Story's latitude is a repeating triangle wave (period <c>4 x polarEquatorDistance</c>, a
     /// world-config value, phase-shifted by a per-seed offset) - poles and equators alternate repeatedly
-    /// across the map, NOT a single equator at the map's centre with poles at its edges. See
+    /// across the map, NOT a single equator at the map's center with poles at its edges. See
     /// <see cref="PolewardZSign"/>.
     /// </summary>
     public Func<double, double>? LatitudeFunc;
@@ -177,12 +179,10 @@ public class WindField
     /// contour for exactly this regime), so both agree on the same threshold.</summary>
     public const double StationarySpeed = 60.0;
 
-    /// <summary>Tilt (radians) of a moving low's warm/cold front bias angle off the pure travel/anti-travel
-    /// axis toward its real-world side - shared by <see cref="DynamicWind.PressureSystem.FrontComputer"/>'s
-    /// actual dual front lines and <see cref="MovingFrontAngles"/> (storm-forcing/weather-intensity bias),
-    /// so the weather always lines up with what's actually drawn instead of drifting out of sync with it
-    /// (as the old poleward/equatorward-only convention did once fronts switched to leading/trailing the
-    /// low's own direction of travel).</summary>
+    /// <summary>Tilt (radians) of the warm and cold front bias angles of a moving low, off the pure travel
+    /// axis toward the real-world side of each front. <see cref="MovingFrontAngles"/> uses it, and so do
+    /// the front lines of <see cref="DynamicWind.PressureSystem.FrontComputer"/> and the weather intensity
+    /// bias. The weather therefore always lines up with the drawn fronts.</summary>
     public const double WaveFrontTiltAngle = 20.0 * Math.PI / 180.0;
 
     /// <summary>Leading (warm) and trailing (cold) bias angles for a MOVING open-wave low - see
@@ -198,7 +198,7 @@ public class WindField
         // The trailing axis is travelAngle + PI, so tilting the cold front equatorward means ADDING
         // poleSign * tilt here, not subtracting it: subtracting rotates the reversed direction back
         // toward the SAME side the warm front already occupies (travel=0, poleSign=+1 gives 160deg ->
-        // (-0.94, +0.34), poleward), collapsing the comma shape and cancelling the regime split's Z term.
+        // (-0.94, +0.34), poleward), collapsing the comma shape and canceling the regime split's Z term.
         coldAngle = travelAngle + Math.PI + poleSign * WaveFrontTiltAngle;
     }
 
@@ -214,7 +214,7 @@ public class WindField
 
     // Sea breeze. Sampled wider than the pressure gradient: a coastline's thermal contrast is a
     // terrain-scale feature and a 48-block probe pair straddles too little of it to read the transition.
-    // Gain converts a NORMALISED anomaly gradient (per block, after dividing by TerrainThermal.Amplitude)
+    // Gain converts a NORMALIZED anomaly gradient (per block, after dividing by TerrainThermal.Amplitude)
     // into wind units - a typical coast runs the full contrast over a few hundred blocks, i.e. ~0.005/block,
     // so this lands a strong shoreline breeze near the cap without pinning ordinary terrain there.
     private const double SeaBreezeSampleDist = 96.0;
@@ -227,7 +227,8 @@ public class WindField
     // Implemented as a magnitude-preserving blend of the wind bearing toward each cell's circulation
     // direction, weighted by a WIDER falloff than the one gating the additive speed push below, so it
     // never adds speed on its own - only reorients whatever speed the rest of the field already produced.
-    private const double DirectionalFalloffFactor = 0.2;   // <1 widens the steering falloff vs. the speed falloff (exp(-norm2 * factor))
+    // <1 widens the steering falloff vs. the speed falloff (exp(-norm2 * factor))
+    private const double DirectionalFalloffFactor = 0.2;
     private const double DirectionalSteeringStrength = 1.2; // weighted influence -> bearing-blend fraction
     private const double MaxDirectionalBlend = 0.6;         // cap on how far the bearing can be pulled per cell pass
     private const double OroGradDist = 24.0;   // terrain gradient sample spacing
@@ -307,15 +308,14 @@ public class WindField
         => WindAtCore(x, z, totalHours, excludeCell, out orographicFactor, includeTerrainGradient, false, out _);
 
     /// <summary>
-    /// One-pass variant for <see cref="DynamicWindModCommon.ComputeWindSpeed"/>, which needs BOTH the full
-    /// wind vector (direction, terrain gradient included) and the magnitude of the cells-only field (to
-    /// measure front-driven excess speed). Those two differ ONLY in the down-gradient term's pressure
-    /// source, so calling <see cref="WindAt(double,double,double,int,out double,bool)"/> twice re-walked the
-    /// cell list under the lock, redid the steering blend, and ran the whole orographic step a second time
-    /// (only to divide its factor straight back out) on the mod's hottest path - every
-    /// <c>GetWindSpeedAt</c>, i.e. per dropped item, per weather particle, per foliage sample, per windmill
-    /// tick. <paramref name="cellsOnlyPreOroMagnitude"/> is taken BEFORE the orographic step, matching what
-    /// dividing the second call's magnitude by its own orographic factor used to approximate.
+    /// One-pass variant for <see cref="DynamicWindModCommon.ComputeWindSpeed"/>. That method needs the full
+    /// wind vector (direction, terrain gradient included) and the magnitude of the cells-only field (for the
+    /// front excess speed). The two differ only in the pressure source of the down-gradient term. Two calls
+    /// to <see cref="WindAt(double,double,double,int,out double,bool)"/> would walk the cell list under the
+    /// lock twice, repeat the steering blend and run the orographic step a second time. This is the hottest
+    /// path of the mod: every <c>GetWindSpeedAt</c> call for each dropped item, weather particle, foliage
+    /// sample and windmill tick. <paramref name="cellsOnlyPreOroMagnitude"/> is taken before the orographic
+    /// step.
     /// </summary>
     public Vec2d WindAt(double x, double z, double totalHours, out double orographicFactor,
         out double cellsOnlyPreOroMagnitude)
@@ -447,7 +447,7 @@ public class WindField
         // toward warmer air (into the thermal low), i.e. UP the temperature gradient. Warm-season
         // daytime coast -> water is cooler -> flow runs inland (sea breeze); at night, and through the
         // cold season, TerrainThermal's sign flips and this reverses into a land breeze for free.
-        // The gradient is normalised by TerrainThermal.Amplitude so the gain stays meaningful if that
+        // The gradient is normalized by TerrainThermal.Amplitude so the gain stays meaningful if that
         // field's deg C scale is retuned. It reads the world through TerrainTempFunc and does not touch
         // Cells, so it runs outside the lock.
         if (includeTerrainGradient && TerrainTempFunc != null)
@@ -595,7 +595,7 @@ public class WindField
     /// <summary>
     /// As <see cref="CellPressureAt(double,double,double)"/> but optionally excluding one cell index -
     /// the "background" field induced by every OTHER system. Used by FrontComputer's open-curve march to
-    /// find how strongly a nearby neighbour pulls a low's own front toward/around it, independent of the
+    /// find how strongly a nearby neighbor pulls a low's own front toward/around it, independent of the
     /// low's own (locally dominant, radially symmetric) contribution.
     /// </summary>
     public double CellPressureAt(double x, double z, double totalHours, int excludeCell)
@@ -654,7 +654,7 @@ public class WindField
     public static double ClampPressure(double p) => Math.Clamp(p, -PressureClamp, PressureClamp);
 
     /// <summary>Half-width (x a low's own <see cref="PressureCell.Radius"/>) of the smooth Warm/Cold
-    /// blend band in <see cref="FrontRegimeBiasAt"/>, centred on the low's own latitude line - a plain
+    /// blend band in <see cref="FrontRegimeBiasAt"/>, centered on the low's own latitude line - a plain
     /// sign test there switched the weather-intensity multiplier discontinuously right at that line,
     /// reading as an unrealistically sharp jump between stormy and calm weather. <c>Math.Tanh</c> over
     /// this width gives a gradual apportionment between the two instead.</summary>
@@ -785,14 +785,15 @@ public class WindField
     private const double HumidityNoiseFreq = 1.3;
 
     /// <summary>
-    /// Humidity at (x, z, totalHours) in [0, 1]: a terrain-noise baseline (worldgen rainfall map, via
-    /// <see cref="TerrainHumidityFunc"/>) plus a water-proximity boost (<see cref="WaterProximityAt"/>),
-    /// a weather-system overlay (lows converge moist air and bring storms, highs are dry subsidence - the
-    /// same <see cref="CellPressureAt(double,double,double)"/> sign convention as everywhere else: + low / -
-    /// high), and a fine deterministic noise term reusing <see cref="Meander"/> at a different scale/time
-    /// salt than the jetstream's own call. Deterministic from already-synced state, same as
-    /// <see cref="CellPressureAt(double,double,double)"/>/<see cref="CellTemperatureAt"/> - no separate network
-    /// sync needed.
+    /// Humidity at (x, z, totalHours) in [0, 1]. It is the sum of four terms:
+    ///   - A terrain-noise baseline from the worldgen rainfall map (<see cref="TerrainHumidityFunc"/>).
+    ///   - A water-proximity boost (<see cref="WaterProximityAt"/>).
+    ///   - A weather-system overlay. Lows converge moist air and bring storms, and highs are dry subsidence.
+    ///     The sign convention is the same as <see cref="CellPressureAt(double,double,double)"/>: + low, - high.
+    ///   - A fine deterministic noise term. It reuses <see cref="Meander"/> with a different scale and time
+    ///     salt than the jetstream call.
+    /// It is deterministic from synced state, like <see cref="CellPressureAt(double,double,double)"/> and
+    /// <see cref="CellTemperatureAt"/>, so it needs no separate network sync.
     /// </summary>
     public double HumidityAt(double x, double z, double totalHours)
     {
@@ -822,7 +823,8 @@ public class WindField
     public double PressureAt(double x, double y, double z, double totalHours)
         => CellPressureAt(x, z, totalHours) + AltitudeOffset(y);
 
-    /// <summary>Vertical pressure lapse contribution at height <paramref name="y"/> (0 at/below sea level, +AltitudeMaxDrop at ceiling).</summary>
+    /// <summary>Vertical pressure lapse contribution at height <paramref name="y"/> (0 at/below sea level,
+    /// +AltitudeMaxDrop at ceiling).</summary>
     public double AltitudeOffset(double y)
     {
         double span = WorldHeight - SeaLevel;

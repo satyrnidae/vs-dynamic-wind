@@ -1,3 +1,5 @@
+// Unit tests for the small WindField helpers: the pressure clamp and the front-type weighted mean.
+
 using DynamicWind.WindSystem;
 using Xunit;
 

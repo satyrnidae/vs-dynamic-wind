@@ -1,3 +1,5 @@
+// Network packets of the mod: wind field state, config update request and terrain height grid.
+
 using DynamicWind.Config;
 using DynamicWind.PressureSystem;
 using DynamicWind.WindSystem;

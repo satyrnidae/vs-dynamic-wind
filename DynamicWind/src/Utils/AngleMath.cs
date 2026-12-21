@@ -1,3 +1,5 @@
+// Angle interpolation helpers.
+
 using System;
 
 namespace DynamicWind.Utils;

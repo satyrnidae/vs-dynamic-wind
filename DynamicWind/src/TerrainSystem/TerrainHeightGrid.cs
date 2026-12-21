@@ -1,3 +1,5 @@
+// Coarse terrain height window that the server sends to each client for orographic wind.
+
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -6,7 +8,7 @@ namespace DynamicWind.TerrainSystem;
 
 /// <summary>
 /// Coarse terrain-height window (one short per tile) the server samples from Algernons Terrain Sampler and
-/// syncs to each client, so the client can run the same orographic maths as the server in places where its
+/// syncs to each client, so the client can run the same orographic math as the server in places where its
 /// own chunks are not loaded. Immutable once built. Tile (tx, tz) holds the height at the world point
 /// (tx * TileSize, tz * TileSize); lookups interpolate bilinearly between the four surrounding nodes.
 /// </summary>
@@ -14,9 +16,9 @@ public sealed class TerrainHeightGrid
 {
     /// <summary>World blocks between grid nodes.</summary>
     public const int TileSize = 32;
-    /// <summary>Window half-extent in tiles (94 x 32 = 3008 blocks) around the centre tile.</summary>
+    /// <summary>Window half-extent in tiles (94 x 32 = 3008 blocks) around the center tile.</summary>
     public const int HalfExtentTiles = 94;
-    /// <summary>Server re-sends a window once the player is this far (blocks) from its centre.</summary>
+    /// <summary>Server re-sends a window once the player is this far (blocks) from its center.</summary>
     public const double ResendDistance = 1000.0;
 
     public readonly int OriginTileX;
@@ -36,7 +38,7 @@ public sealed class TerrainHeightGrid
         this.data = data;
     }
 
-    /// <summary>World-space centre of the window.</summary>
+    /// <summary>World-space center of the window.</summary>
     public (double X, double Z) Centre =>
         ((OriginTileX + (Width - 1) / 2.0) * TileSize, (OriginTileZ + (Height - 1) / 2.0) * TileSize);
 
@@ -101,7 +103,8 @@ public sealed class TerrainHeightGrid
         }
     }
 
-    /// <summary>Samples a window centred on (centreX, centreZ) with <paramref name="sample"/> (world x, z -> height).</summary>
+    /// <summary>Samples a window centered on (centreX, centreZ) with <paramref name="sample"/> (world x, z ->
+    /// height).</summary>
     public static TerrainHeightGrid Build(double centreX, double centreZ, Func<int, int, int> sample)
     {
         int cx = (int)Math.Floor(centreX / TileSize);

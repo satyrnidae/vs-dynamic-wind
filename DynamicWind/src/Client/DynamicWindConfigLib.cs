@@ -1,3 +1,5 @@
+// Optional ConfigLib integration. All code that touches ConfigLib types is in this file.
+
 using System;
 using ConfigLib;
 using DynamicWind.Config;
@@ -22,8 +24,10 @@ internal static class DynamicWindConfigLib
 {
     public const string ConfigLibModId = "configlib";
 
-    /// <param name="requestServerApply">Invoked when the user edits a setting; should send the config to the server.</param>
-    /// <param name="applyLocal">Invoked to apply the config object to local state (pull-once / on ConfigLib server sync).</param>
+    /// <param name="requestServerApply">Invoked when the user edits a setting; should send the config to the
+    /// server.</param>
+    /// <param name="applyLocal">Invoked to apply the config object to local state (pull-once / on ConfigLib server
+    /// sync).</param>
     public static void TryRegister(ICoreAPI api, DynamicWindConfig config, Action requestServerApply, Action applyLocal, ILogger logger)
     {
         ConfigLibModSystem configLib = api.ModLoader.GetModSystem<ConfigLibModSystem>();
@@ -32,7 +36,7 @@ internal static class DynamicWindConfigLib
         string domain = DynamicWindModCommon.Domain;
 
         // Deliberately NOT DynamicWindModCommon.ConfigFileName: ConfigLib resolves its own `path` to
-        // the exact same ModConfig/<file> location our mod's own LoadModConfig/StoreModConfig use. In
+        // the exact same ModConfig/<file> location that this mod's LoadModConfig/StoreModConfig use. In
         // singleplayer the server round-trip (see DynamicWindModServer.OnConfigUpdateRequest) writes
         // that file on every settings change with whatever it has in memory for the clientside-only
         // (ProtoIgnore, never transmitted) properties - near-instantly clobbering whatever ConfigLib

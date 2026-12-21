@@ -1,3 +1,5 @@
+// Marching-squares contour tracing over a regular scalar grid, for isobars and front lines.
+
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.MathTools;
@@ -8,10 +10,10 @@ namespace DynamicWind.Utils;
 /// Generic marching-squares contour extraction over a regular scalar grid - used by
 /// <see cref="Client.MapLayers.FrontMapLayer"/> for isobars (traced over the whole visible viewport) and
 /// by <see cref="PressureSystem.FrontComputer"/> for front lines where two cells' footprints overlap
-/// enough that the single-cell analytic ellipse (<see cref="EllipseGeometry.RadiusToward(PressureCell,double,double)"/>)
-/// would no longer match the true (summed) pressure field. Contains no game-specific knowledge - callers
-/// supply the sampled grid and get back raw, unordered line segments at a target level.
-/// </summary>
+/// enough that the single-cell analytic ellipse
+/// (<see cref="EllipseGeometry.RadiusToward(PressureCell,double,double)"/>) would no longer match the true (summed)
+/// pressure field. Contains no game-specific knowledge - callers supply the sampled grid and get back raw, unordered
+/// line segments at a target level. </summary>
 internal static class MarchingSquares
 {
     public readonly struct Segment
@@ -24,10 +26,10 @@ internal static class MarchingSquares
     /// Traces every place the field crosses <paramref name="level"/> within a regular
     /// <paramref name="nx"/>x<paramref name="nz"/> grid of samples (row-major, x fastest,
     /// <paramref name="values"/>[j*nx+i] sampled at world position
-    /// (<paramref name="originX"/> + i*<paramref name="step"/>, <paramref name="originZ"/> + j*<paramref name="step"/>)).
-    /// Returns disconnected 2-point segments - the standard 16-case marching-squares table, with the two
-    /// ambiguous diagonal cases (5 and 10) resolved by the average-of-four-corners test. Callers that need
-    /// one continuous ordered polyline (front lines, which sample along arc length for symbol placement)
+    /// (<paramref name="originX"/> + i*<paramref name="step"/>, <paramref name="originZ"/> +
+    /// j*<paramref name="step"/>)). Returns disconnected 2-point segments - the standard 16-case marching-squares
+    /// table, with the two ambiguous diagonal cases (5 and 10) resolved by the average-of-four-corners test. Callers
+    /// that need one continuous ordered polyline (front lines, which sample along arc length for symbol placement)
     /// should feed the result through <see cref="ChainSegments"/>; callers that just draw each segment as
     /// its own stroke (isobars) can use the raw list directly.
     /// </summary>

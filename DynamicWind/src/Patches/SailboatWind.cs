@@ -1,3 +1,5 @@
+// Harmony patch that scales sailboat thrust by wind speed and by the angle between the wind and the sail.
+
 using System;
 using System.Reflection;
 using DynamicWind.Config;
@@ -12,7 +14,7 @@ namespace DynamicWind.Patches;
 
 /// <summary>
 /// Harmony patch making sailboats respond to wind direction and speed. Vanilla <see cref="EntityBoat"/>
-/// SeatsToMotion adds a constant sail force regardless of wind; our postfix multiplies that vanilla
+/// SeatsToMotion adds a constant sail force regardless of wind. The postfix multiplies that vanilla
 /// baseline by <c>1 + windBoost + angleBoost</c> - windBoost from local wind speed alone, angleBoost from
 /// how the trimmed SAIL (see <see cref="EntityBehaviorSailTrim"/>) sits relative to the wind alone (not
 /// boat travel direction), further blended toward <see cref="SailCrosswindEfficiency"/> near full-feather
@@ -153,14 +155,16 @@ internal static partial class SailboatWind
     /// 100% so a storm keeps extrapolating the boost upward): -15% in dead calm, +25% at a "100%" reference
     /// wind, floored only at zero speed (can't blow negative).
     ///
-    /// <c>angleBoost</c> is a function of <c>cosGamma</c> alone - the alignment between the wind and the
-    /// sail's own normal (<see cref="SailNormal"/>), independent of where the boat is actually heading:
-    /// +25% at pure tailwind, -25% at pure headwind, 0% at pure crosswind. The crosswind->tailwind half is a
-    /// plain ramp between those two anchors. The headwind->crosswind half is NOT a plain ramp: swiveling off
-    /// dead headwind rewards trim with a "tacking" bonus that peaks near +15% - well above both of that
-    /// half's own endpoints - before settling back down to 0% at crosswind, via a parabola
-    /// (<c>K*s*(1-s)</c>) that vanishes at both ends by construction regardless of <c>K</c>, so the -25%
-    /// headwind floor and the 0% crosswind point are exact regardless of how the peak is tuned.
+    /// <c>angleBoost</c> is a function of <c>cosGamma</c> only. <c>cosGamma</c> is the alignment between the
+    /// wind and the sail normal (<see cref="SailNormal"/>). It does not depend on the boat heading. The term
+    /// is +25% at pure tailwind, -25% at pure headwind and 0% at pure crosswind. The crosswind-to-tailwind
+    /// half is a plain ramp between those two anchors.
+    ///
+    /// The headwind-to-crosswind half is not a plain ramp. When the sail turns off dead headwind, trim earns
+    /// a "tacking" bonus that peaks near +15%. The peak is well above both endpoints of that half. The bonus
+    /// then falls back to 0% at crosswind. A parabola (<c>K*s*(1-s)</c>) gives this shape. It is zero at
+    /// both ends for any <c>K</c>, so the -25% headwind floor and the 0% crosswind point stay exact for any
+    /// peak value.
     ///
     /// Beyond <see cref="SailboatTackBoostAngleDeg"/> trim, the angle term itself is further blended toward
     /// <see cref="SailCrosswindEfficiency"/> - see <see cref="CrosswindBlendedAngleBoost"/>.
@@ -177,18 +181,17 @@ internal static partial class SailboatWind
 
     #region Diagnostics Snapshot (Evaluate)
 
-    /// <summary>Live snapshot of the sail-thrust model for a mounted boat - a general-purpose readout, not
-    /// just for diagnostics: both the trim graph (<c>.dwind sailgraph</c>) AND
-    /// <c>EntityBehaviorSailTrim.UpdateBillow</c> read it as the single source of truth for "how well is
-    /// this sail currently catching the wind." Mirrors <see cref="Postfix"/>'s own geometry (wind fetch,
-    /// travel direction) exactly so callers can never disagree with what's actually driving the boat.
-    /// <c>WindMult</c>/<c>TrimMult</c> are the two RAW terms (see <see cref="WindBoost"/>/
-    /// <see cref="CrosswindBlendedAngleBoost"/>), without the <c>1.0 +</c> baseline <see cref="FactorForCosGamma"/> applies
-    /// for actual thrust - the raw bonus a system adds/subtracts. Note this is unaffected by
-    /// <c>sailPosition</c> either way: <c>FactorForCosGamma</c> itself no longer scales by it, since
-    /// vanilla's own base sail-force term already differs by sail position before this factor ever runs
-    /// (see <see cref="FactorForCosGamma"/>'s remarks) - so there was never a scaling term here to strip
-    /// out in the first place.</summary>
+    /// <summary>Live snapshot of the sail-thrust model for a mounted boat. It is a general readout, not
+    /// only a diagnostic. The trim graph (<c>.dwind sailgraph</c>) and
+    /// <c>EntityBehaviorSailTrim.UpdateBillow</c> both read it as the single source of truth for how well the
+    /// sail catches the wind. It uses the same wind sample and travel direction as <see cref="Postfix"/>, so
+    /// callers always agree with what drives the boat.
+    ///
+    /// <c>WindMult</c> and <c>TrimMult</c> are the two raw terms (see <see cref="WindBoost"/> and
+    /// <see cref="CrosswindBlendedAngleBoost"/>). They do not include the <c>1.0 +</c> baseline that
+    /// <see cref="FactorForCosGamma"/> applies for actual thrust. <c>sailPosition</c> does not affect them.
+    /// The vanilla base sail force already differs by sail position before this factor runs (see the
+    /// remarks on <see cref="FactorForCosGamma"/>).</summary>
     internal readonly record struct SailState(bool Valid, double WindSpeed, double CosGamma, double WindMult, double TrimMult, int SailPosition, bool AngleModel)
     {
         public double CombinedMult => WindMult + TrimMult;
@@ -250,7 +253,7 @@ internal static partial class SailboatWind
 
     #region Shared Helpers
 
-    /// <summary>Pre-trim behaviour: thrust from hull heading vs wind alone. Kept for
+    /// <summary>Pre-trim behavior: thrust from hull heading vs wind alone. Kept for
     /// <c>SailboatSailAngleEnabled = false</c> so existing worlds can opt out of the new mechanic.</summary>
     private static double LegacyFactor(double tx, double tz, double wx, double wz)
     {

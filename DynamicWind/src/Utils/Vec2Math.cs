@@ -1,3 +1,5 @@
+// Helpers for 2D vectors in the horizontal X/Z plane.
+
 using System;
 
 namespace DynamicWind.Utils;

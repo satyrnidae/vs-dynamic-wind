@@ -1,3 +1,5 @@
+// Unit tests for WindField: jetstream direction, cell circulation and pressure.
+
 using System;
 using DynamicWind.PressureSystem;
 using DynamicWind.WindSystem;

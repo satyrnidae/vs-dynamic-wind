@@ -1,3 +1,5 @@
+// Console tool that bakes the clew rope keyframes of the sailboat rotatesail animation.
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -7,25 +9,24 @@ using Newtonsoft.Json;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 
-// Offline generator: bakes the clew-rope rig's aim-and-stretch solve into per-frame keyframe data for the
-// "rotatesail" shape animation, using the real VintagestoryAPI.dll primitives (Mat4f/Quaternionf/
-// ShapeElement) so this can't silently disagree with how the engine itself poses the model.
+// Offline generator. It bakes the aim-and-stretch solve of the clew rope rig into keyframes for the
+// "rotatesail" shape animation. It uses the real VintagestoryAPI.dll primitives (Mat4f, Quaternionf,
+// ShapeElement), so its result matches how the engine poses the model.
 //
-// The mast/spar/sail swing and sail-billow effect are hand-authored in Anego Studios' model tool (see
-// starting-point.json, the checked-in export) - this tool ONLY solves the clew ropes, since the authoring
-// tool can't track a fixed hull anchor point through the swing. Each branch's clew rope is a single rigid
-// chain rooted under that branch's ClewOrigin (ClewORIGIN/ClewORIGINFurled/ClewRopeOrigin); only the
-// chain's OWN root gets a keyframe (rotation + stretchY) - every segment below it (incl. the terminal knot
-// mesh) is a plain [0,16,0] translation with no rotation of its own, so it rigidly follows the root through
-// the composed transform for free. The old rig's per-branch knot counter-rotation (keeping the knot mesh
-// looking tied to a fixed post) is gone: the new model's terminal knot pieces just ride the rope.
+// The mast, spar and sail swing and the billow are hand-authored in the model tool (see starting-point.json,
+// the checked-in export). This tool solves only the clew ropes, because the authoring tool cannot track a
+// fixed hull anchor through the swing. The clew rope of each branch is one rigid chain under the ClewOrigin
+// of that branch (ClewORIGIN, ClewORIGINFurled or ClewRopeOrigin). Only the root of the chain gets a
+// keyframe (rotation and stretchY). Each segment below it, the terminal knot included, is a plain [0,16,0]
+// translation, so it follows the root through the composed transform. CLAUDE.md ("Clew ropes") holds the
+// design history.
 //
-// Usage: dotnet run -- [output keyframes.json]  (defaults to starting-point.json as input, clewkeyframes.json as output)
+// Usage: dotnet run -- [input shape.json] [output keyframes.json]
+// The defaults are starting-point.json for the input and clewkeyframes.json for the output.
 //
-// IMPORTANT: GetLocalTransformMatrix does NOT reset its `output` matrix to identity - it post-multiplies
-// Translate/Rotate/Scale onto whatever is already there. Every call below resets its scratch matrix with
-// Mat4f.Identity() first; skipping that silently compounds stale data from the previous loop iteration into
-// wrong, non-degenerate-looking garbage.
+// GetLocalTransformMatrix does not reset its `output` matrix to identity. It multiplies Translate, Rotate
+// and Scale onto the current contents. Every call below therefore resets its scratch matrix with
+// Mat4f.Identity() first.
 
 #region Shape loading
 
@@ -60,27 +61,17 @@ const string AnchorL = "ClewKnotAnchorL";
 
 #region Branch definitions
 
-// Mirrors the shape's own naming exactly (see starting-point.json) - keep in sync if it's regenerated
-// from a new export. StbdPulley/PortPulley only need a reciprocal-scale keyframe (see Solve): every other
-// element in the chain between root and the pulley/knot is a pure [0,16,0] translation with no pose of
-// its own, so it never needs an explicit keyframe.
+// The names match the shape (see starting-point.json). Keep them in sync if the export changes.
+// StbdPulley/PortPulley need only a reciprocal-scale keyframe (see Solve). Every other element between
+// the root and the pulley or knot is a pure [0,16,0] translation with no pose, so it needs no keyframe.
 //
-// SailRoot's own frame-0/89/179 offset (pixel units, matching From/RotationOrigin) is NOT solved by this
-// tool - it's hand-authored directly in boat-sailed-animations.json's "rotatesail" animation, alongside a
-// rotationY that (up to rounding) already agrees with FrameForAngle's own angle<->frame mapping. The
-// offset does NOT similarly fall out for free: SailFurled/SailHalf/SailUnfurled each pivot the sail mesh
-// about their OWN local rotationOrigin rather than the true mast axis, so the hand-authored keyframes
-// carry a small compensating translation (up to 4px) to keep the mesh visually aligned with the mast
-// column through the swing - asymmetric between frame 0 and frame 179 for SailHalf/SailUnfurled (e.g.
-// SailHalf: (-4,0,0) at frame 0 vs (0.6,0,-4) at frame 179), since Anego Studios' authoring tool doesn't
-// guarantee a symmetric correction each side. The clew-rope solve chain MUST reproduce this same
-// translation at every densified frame in between (via the same frame-fraction lerp the engine itself
-// applies between 0/89/179), or the aim-and-stretch solve targets the anchor from a rope root that isn't
-// actually where the rendered mesh puts it - previously this offset was ignored entirely (assumed zero),
-// which reproduced correctly only at frame 89 (where both branches' offset is zero by construction) and
-// drifted with growing error toward each extreme, worst for SailHalf/SailUnfurled's larger offsets -
-// keep BOTH frame-0/179 constants below and boat-sailed-animations.json's own SailX keyframes in sync if
-// the swing is ever re-authored.
+// The frame-0/89/179 offset of each SailRoot (pixel units, like From/RotationOrigin) is hand-authored in
+// the "rotatesail" animation of boat-sailed-animations.json. This tool does not solve it. The sail roots
+// pivot about their own rotationOrigin, not the mast axis, so the keyframes carry a small correcting
+// translation of up to 4 px. The solve chain must apply the same translation at every densified frame, with
+// the same frame-fraction lerp that the engine applies. Frame0Offset and Frame179Offset below must match
+// the SailX keyframes in boat-sailed-animations.json. CLAUDE.md ("Clew ropes") explains the failure that
+// a missing offset causes.
 Branch[] branches =
 {
     new("SailFurled",   "ClewORIGINFurled", "ClewRopeR5", "ClewRopeL5", "Block11", "BlockL4",
@@ -97,9 +88,8 @@ Branch[] branches =
 
 float[] Sixteenths(double[]? v) => v == null ? new float[3] : new[] { (float)v[0] / 16f, (float)v[1] / 16f, (float)v[2] / 16f };
 
-// Round-trip ("R") formatting drops the decimal point for exact integer values (e.g. "0" or "1" instead
-// of "0.0"/"1.0"), which reads as an int rather than a float once spliced into the shape JSON - out of
-// step with the rest of the file's convention of always writing floats with a decimal point.
+// Round-trip ("R") formatting writes an exact integer without a decimal point (for example "0" instead of
+// "0.0"). The shape JSON always writes floats with a decimal point, so Fmt adds ".0" in that case.
 string Fmt(float v)
 {
     string s = v.ToString("R");
@@ -116,15 +106,12 @@ bool Normalize(float[] v)
     return true;
 }
 
-// Recovers Rx*Ry*Rz angles in degrees from a rotation matrix. This decomposition has TWO equally valid
-// solutions whenever cos(degY) != 0: the one below, and the alternate branch degY' = 180-degY,
-// degX' = degX+180, degZ' = degZ+180 (all wrapped to +-180) - both compose back to the same rotation
-// matrix. Picking a fixed branch every frame with no regard for the previous frame lets adjacent baked
-// frames land on OPPOSITE branches for a physically smooth rotation (confirmed in the old baked data:
-// ClewRopeR1 rotationX flips sign and rotationZ jumps past 90deg between frames 149 and 179), which reads
-// as a sign-flip bounce once interpolated at runtime. `prev` (the previous frame's own decomposition for
-// this same element, or null for the first frame baked in a walk) picks whichever branch stays closer to
-// it, so a continuously-varying rotation bakes to a continuously-varying Euler triple.
+// Recovers Rx*Ry*Rz angles in degrees from a rotation matrix. If cos(degY) != 0, the decomposition has two
+// valid solutions: the one below, and degY' = 180-degY, degX' = degX+180, degZ' = degZ+180 (all wrapped to
+// +-180). Both compose to the same matrix. A fixed choice can put adjacent frames on opposite solutions for
+// a smooth rotation, which reads as a sign-flip bounce at runtime. `prev` is the decomposition of the
+// previous frame for the same element, or null for the first frame of a walk. The method picks the
+// solution closer to `prev`, so a continuous rotation bakes to a continuous Euler triple.
 void ToEulerXYZ(float[] m, (float x, float y, float z)? prev, out float degX, out float degY, out float degZ)
 {
     float ay = (float)Math.Asin(GameMath.Clamp(m[8], -1f, 1f)) * GameMath.RAD2DEG;
@@ -150,7 +137,7 @@ void ToEulerXYZ(float[] m, (float x, float y, float z)? prev, out float degX, ou
 
 // Composes GetLocalTransformMatrix from `leaf` up through its parents, stopping BEFORE
 // `stopBeforeAncestor`. Applied to `startPoint` (a point in leaf's OWN local frame, e.g. (0,0,0,1) for
-// leaf's own origin, or an offset from it like a far corner/face centre), this gives that point's rest
+// leaf's own origin, or an offset from it like a far corner/face center), this gives that point's rest
 // position expressed in stopBeforeAncestor's own local space (the same space stopBeforeAncestor's own
 // From/RotationOrigin values are already written in).
 float[] LiftToAncestorSpace(ShapeElement leaf, ShapeElement stopBeforeAncestor, float[]? startPoint = null)
@@ -225,17 +212,13 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
         (float)rootElem.RotationY * GameMath.DEG2RAD,
         (float)rootElem.RotationZ * GameMath.DEG2RAD);
 
-    // The anchor is a fixed hull point under ORIGIN, not a descendant of rootElem - capture its rest
-    // position directly in ORIGIN's own local space. `Anchor` is what Solve() aims the chain AT
-    // (`target = mA * Anchor`).
+    // The anchor is a fixed hull point under ORIGIN, not a descendant of rootElem, so its rest position is
+    // captured in the local space of ORIGIN. Solve() aims the chain at `Anchor` (`target = mA * Anchor`).
     //
-    // The anchor element is a real box (deck knot marker), not a point - querying its own local origin
-    // (0,0,0), as an earlier version did, ties the rope to one specific CORNER of that box (the same
-    // "corner vs. extent" mistake already found and fixed for the rope's own terminus, here on the OTHER
-    // end of the rope) rather than a natural tie-point. Use the centre of whichever FACE of the anchor box
-    // faces the rope instead - found by comparing each of the 6 face-centre candidates' rest position
-    // against the rope root's own natural rest position and picking the closest, rather than hardcoding an
-    // assumption about which local axis is "fore" on this particular anchor's own (rotated ~10°) geometry.
+    // The anchor element is a box (the deck knot marker), not a point. The rope ties to the center of the
+    // face of that box that faces the rope. The code compares the rest positions of all 6 face centers with
+    // the natural rest position of the rope root and picks the closest. The anchors are rotated about 10Â°
+    // and not identical, so a hardcoded "fore" axis would not work.
     ShapeElement anchorElem = Find(anchorName);
     ShapeElement origin = Find(OriginName);
     if (anchorElem.From == null || anchorElem.To == null) throw new Exception($"{anchorName} has no From/To");
@@ -264,28 +247,16 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
     }
     float[] anchor = bestAnchor!;
 
-    // `offset` (the vector Solve() rotates+scales) must be the chain's OWN natural, unstretched reach -
-    // root's pivot to the TRUE terminal segment's rest position - NOT the anchor's own position. An
-    // earlier version used the anchor directly here, which is only valid if the rope's natural rest length
-    // happens to already coincide with the anchor - checked directly (composing the real element chain,
-    // not just Solve()'s own self-consistent target formula) and found FALSE by ~0.4-1.5 blocks even at
-    // rest (scale=1, angle=0) for every branch: the aim-and-stretch technique was rotating+scaling a vector
-    // that pointed at the anchor, but the actual rendered rope (root + its plain [0,16,0] segments, unaware
-    // of the anchor) doesn't travel along that vector - it travels along its OWN natural direction, merely
-    // rotated and stretched as a rigid shape. Using the chain's real natural endpoint as the vector to aim
-    // fixes this: the ROTATION now carries the chain's true direction onto the anchor's true direction, and
-    // the SCALE stretches the chain's true rest length to the anchor's true distance, instead of assuming
-    // the anchor's own direction/distance were already the chain's natural ones.
+    // `offset`, the vector that Solve() rotates and scales, is the natural, unstretched reach of the chain:
+    // from the root pivot to the rest position of the true terminal segment. It is not the anchor position.
+    // The rendered rope follows its own natural direction, rotated and stretched as a rigid shape. The
+    // rotation therefore carries the true chain direction onto the anchor direction, and the scale stretches
+    // the true rest length to the anchor distance.
     //
-    // The leaf is a real box with extent (e.g. the terminal rope segment spans 4px past its own origin)
-    // that should also count toward "how far does this rope really reach" - measuring only the origin
-    // under-counts the natural reach and makes Solve() over-stretch to compensate, visibly overshooting the
-    // anchor by roughly the leaf's own (scaled) extent. The leaf is never the pulley (WalkToTrueLeaf stops
-    // at whichever segment the pulley is grouped under, since the pulley is a decorative rider, not the
-    // rope's own endpoint - see its own comment), so it - origin AND far corner alike - is always a plain,
-    // unkeyframed continuation of the chain and scales uniformly with everything else. No split needed:
-    // FixedTail is always zero (Solve()/ReconstructPos still carry it generically in case a future branch's
-    // topology needs it again, but nothing currently sets it nonzero).
+    // The leaf is a box with extent, so its far corner counts toward the reach. An origin-only reach makes
+    // Solve() over-stretch and overshoot the anchor. WalkToTrueLeaf never returns the pulley, so the leaf is
+    // always a plain, un-keyframed part of the chain that scales with the rest. FixedTail is therefore zero.
+    // Solve() and ReconstructPos keep FixedTail in case a future branch topology needs it.
     List<ShapeElement> leafPath = WalkToTrueLeaf(rootElem, pulleyElem);
     ShapeElement trueLeaf = leafPath[^1];
     if (trueLeaf.From == null || trueLeaf.To == null) throw new Exception($"{trueLeaf.Name} has no From/To");
@@ -405,26 +376,14 @@ int FrameForAngle(float angleDeg) => (int)Math.Round(angleDeg >= 0f
 #region Bake and emit keyframes
 
 const float BakeStepDeg = 15f;
-// The 15deg grid is deliberately NOT tightened uniformly: each sail-state change forces the entity's
-// AnimationCache to rebuild (so the billow animation never builds against a stale cache - see
-// EntityBehaviorSailTrim/CLAUDE.md's "Sail billow intensity"), which re-processes the full keyframe set,
-// so keyframe count is a recurring cost during normal play, not a one-time load cost.
+// The 15deg grid is not tightened uniformly. Each sail-state change rebuilds the AnimationCache of the
+// entity and processes the full keyframe set again (see "Sail billow intensity" in CLAUDE.md). The keyframe
+// count is therefore a recurring cost during play, not a one-time load cost.
 //
-// Local density beyond that grid is found ADAPTIVELY per branch/side (see RefineSide below) rather than
-// a hand-picked fixed list: instrumenting the solve confirmed the visible bounce is real, fast-
-// accelerating motion, not an Euler-decomposition artifact - the wrong branch (see ToEulerXYZ above) is
-// always ~500deg away and never gets picked - but WHERE that acceleration is worst is asymmetric between
-// port and starboard (each sheet goes taut on a different side of the swing) and shifted substantially
-// once the SailRoot's own hand-authored offset lerp was folded into the chain (see the Branch array's own
-// comment). The refinement criterion is the actual rendered POSITION gap the engine's own linear
-// interpolation between two baked keyframes would produce, not an Euler-degree proxy: a first version
-// bisected on raw rotation-angle deltas, but that measure can diverge near-singular configurations (where
-// the aim-and-stretch solve's required rotation swings sharply for a small physical target change) even
-// though the true positional error stays modest, and conversely can pass a degree-based threshold while
-// still leaving a visible gap - it doesn't directly measure "does the rope look attached to the knot",
-// which is what actually matters. Bisecting on measured position error, per branch and per side
-// independently, tracks whichever asymmetry the current geometry actually has instead of assuming it
-// mirrors around the extremes.
+// RefineSide below adds local density adaptively for each branch and side. The criterion is the rendered
+// position gap that the linear interpolation of the engine produces between two baked keyframes. Each
+// sheet goes taut on a different side of the swing, so the density is not symmetric. CLAUDE.md
+// ("Bounce near full feather") explains why a rotation-angle criterion failed.
 const float PositionThresholdBlocks = 0.04f;
 const int MaxRefineIterationsPerSide = 30;
 
@@ -432,20 +391,16 @@ var bakeAngles = new List<float>();
 for (float angle = 90f; angle >= -90f; angle -= BakeStepDeg) bakeAngles.Add(angle);
 bakeAngles = bakeAngles.Distinct().OrderByDescending(a => a).ToList();
 
-// Processed from the known-good rest pose (angle 0) outward in both directions, NOT sequentially from
-// +90 down to -90: seeding the continuity walk at one of the extremes would leave that very first frame's
-// branch choice arbitrary, in exactly the gimbal-adjacent region most prone to the ambiguity this is
-// fixing. Splitting into a positive-angle walk and a negative-angle walk, each re-anchored at angle 0,
-// keeps both directions independently continuous from a stable reference.
+// The walk starts at the rest pose (angle 0) and goes outward in both directions. A walk from +90 to -90
+// would seed the Euler continuity at an extreme, where the solution choice is most ambiguous. Each of the
+// positive and negative walks starts again at angle 0, so both stay continuous from a stable reference.
 var positiveAngles = bakeAngles.Where(a => a > 0f).OrderBy(a => a).ToList();
 var negativeAngles = bakeAngles.Where(a => a < 0f).OrderByDescending(a => a).ToList();
 
-// How far (pixel units, matching From/RotationOrigin) the pulley blocks slide along their own rope per
-// unit of scale deviation from 1 - toward the root (up the chain) as the rope compresses, to clear the
-// deck post; AWAY from the root (down the chain) as the rope extends, to clear a DIFFERENT post further
-// toward the fore of the ship the pulley would otherwise clip through when stretched. Tuned in-game; 6
-// (the compression side's own original estimate) and 10 both still clipped the top half of the pulley
-// block on full extension, raised to 14.
+// How far the pulley blocks slide along their rope per unit of scale away from 1, in pixel units (like
+// From/RotationOrigin). When the rope compresses, the pulley moves toward the root to clear the deck post.
+// When the rope extends, it moves away from the root to clear a different post farther fore. The value is
+// tuned in game. 6 and 10 still clipped the top half of the pulley block at full extension.
 const float PulleyLiftPerScaleUnit = 14f;
 
 var sb = new StringBuilder();
@@ -498,27 +453,25 @@ for (int bi = 0; bi < branches.Length; bi++)
         return new[] { sheet.Pivot[0] + recon[0], sheet.Pivot[1] + recon[1], sheet.Pivot[2] + recon[2] };
     }
 
-    // Computes mA (ORIGIN-space -> this branch's rope-root-parent-space, see Capture's comments) for a
-    // given trim angle and solves both sheets against it. Factored out of BakeFrame so RefineSide's
-    // position-divergence probes (see below) can solve an arbitrary angle against caller-supplied
-    // continuity seeds without disturbing the outer walk's own prevStbd/prevPort state.
+    // Computes mA (from ORIGIN space to the space of the rope root parent of this branch, see Capture) for a
+    // trim angle and solves both sheets against it. It is separate from BakeFrame so that the probes of
+    // RefineSide can solve any angle with their own continuity seeds. The prevStbd/prevPort state of the
+    // outer walk stays unchanged.
     ((float rootRx, float rootRy, float rootRz, float scale) stbd, (float rootRx, float rootRy, float rootRz, float scale) port)? SolveAngle(
         float angleDeg, ref (float x, float y, float z)? seedStbdRef, ref (float x, float y, float z)? seedPortRef)
     {
         int frame = FrameForAngle(angleDeg);
 
-        // Only the sail branch root itself carries the swing (MastORIGIN/Mast1-6 stay put, matching how
-        // RotateSail's own authored keyframes pose them) -- the chain still needs to walk the full
-        // MastORIGIN..ClewRoot path for this to compose correctly, since Mast1-6's own (static) rest
-        // translations still separate the anchor from the rope root.
+        // Only the sail branch root carries the swing. MastORIGIN and Mast1-6 stay in place, as in the
+        // authored RotateSail keyframes. The chain still walks the full MastORIGIN..ClewRoot path, because
+        // the static rest translations of Mast1-6 separate the anchor from the rope root.
         float[] mC = Mat4f.Create();
         Mat4f.Identity(mC);
         float[] mB = Mat4f.Create();
         float[] mD = Mat4f.Create();
-        // SailRoot's real keyframes lerp offsetX/Y/Z alongside rotationY between frames 0/89/179 (see the
-        // Branch array's own comment above) - reproduce that same frame-fraction lerp here so the solved
-        // rope root targets the anchor from wherever the rendered mesh actually is at this frame, not from
-        // a bare rotation with the compensating translation silently dropped.
+        // The SailRoot keyframes lerp offsetX/Y/Z with rotationY between frames 0/89/179 (see the comment on
+        // the Branch array). The same frame-fraction lerp here puts the solved rope root where the rendered
+        // mesh is at this frame.
         float offsetT = frame <= 89 ? frame / 89f : (frame - 89) / 90f;
         float[] off0 = frame <= 89 ? b.Frame0Offset : new float[] { 0f, 0f, 0f };
         float[] off1 = frame <= 89 ? new float[] { 0f, 0f, 0f } : b.Frame179Offset;
@@ -557,15 +510,13 @@ for (int bi = 0; bi < branches.Length; bi++)
                 if (residual > 1e-3f)
                     Console.Error.WriteLine($"  RESIDUAL branch={b.SailRoot} frame={frame} sheet={label} residual={residual:F5} (blocks)");
 
-                // TRUE-CHAIN check: ReconstructPos assumes the ROPE's real geometric terminus sits exactly
-                // at pivot + Rot*(s*u) - i.e. that the whole natural chain from root to its true dead-end
-                // leaf scales uniformly by s. Verify that against the ACTUAL shape topology: walk from
-                // RootElem down, at every fork taking whichever child ISN'T PulleyElem's own subtree (the
-                // pulley branches off as a SIBLING partway down the chain in at least one branch - it is
-                // NOT necessarily an ancestor of the true terminal leaf), composing each segment's REAL
-                // GetLocalTransformMatrix (root gets the solved rotation+scale; every other segment on this
-                // path is a plain, unkeyframed [0,16,0] step, so it just inherits root's cumulative scale)
-                // down to the leaf, and compare that leaf's true position against the anchor target.
+                // True-chain check. ReconstructPos assumes that the real terminus of the rope sits exactly at
+                // pivot + Rot*(s*u), so that the whole natural chain from the root to its leaf scales by s.
+                // This check verifies that against the real shape topology. It walks down from RootElem and
+                // skips the PulleyElem subtree at each fork, because the pulley can branch off as a sibling.
+                // It composes the real GetLocalTransformMatrix of each segment down to the leaf. The root
+                // gets the solved rotation and scale. Each other segment is a plain [0,16,0] step that
+                // inherits the cumulative scale. The check then compares the leaf position with the anchor.
                 float pulleyScale = Math.Abs(r.scale) > 1e-6f ? 1f / r.scale : 1f;
                 float pulleyLift = PulleyLiftPerScaleUnit * (r.scale - 1f);
 
@@ -615,28 +566,23 @@ for (int bi = 0; bi < branches.Length; bi++)
         (float rootRx, float rootRy, float rootRz, float scale) rStbd = solved.Value.stbd;
         (float rootRx, float rootRy, float rootRz, float scale) rPort = solved.Value.port;
 
-        // rotShortestDistance*: forces the runtime blend between adjacent baked frames to take the short
-        // arc rather than a plain lerp of the raw Euler values. The engine's own documented fix for
-        // angle-wrap interpolation artifacts; costs nothing to have on.
+        // rotShortestDistance* makes the runtime blend between adjacent baked frames take the short arc
+        // instead of a plain lerp of the raw Euler values. This is the engine's own fix for angle-wrap
+        // artifacts, and it costs nothing.
         //
-        // Pulley reciprocal scale: the root's stretchY propagates multiplicatively down the whole chain
-        // (plain [0,16,0] bones have no scale of their own to absorb it), so the pulley block would
-        // stretch right along with the rope unless given 1/scale of its own to cancel that back out.
+        // Pulley reciprocal scale. The stretchY of the root multiplies down the whole chain, because plain
+        // [0,16,0] bones have no scale of their own. A 1/scale on the pulley cancels that stretch.
         //
-        // Pulley OffsetY: a fixed [0,16,0] step down the chain has no way to absorb the rope's length
-        // change beyond its own reciprocal stretch - as the rope compresses (scale < 1) the pulley's fixed
-        // chain position rides increasingly close to the deck knot/post; as it EXTENDS (scale > 1) the
-        // pulley's fixed position instead clips through a DIFFERENT post further toward the fore of the
-        // ship. Both are the same problem in opposite directions, so both get one symmetric, unclamped
-        // ramp: OffsetY proportional to (scale - 1) - negative (up the chain, toward the root - see
-        // CLAUDE.md's Clew ropes section for the +Y-down-the-rope convention) when compressed, positive
-        // (down the chain, away from the root) when extended. PulleyLiftPerScaleUnit is a tuned constant,
-        // not a closed-form geometric solve like the rest of this rig.
+        // Pulley OffsetY. A fixed [0,16,0] step cannot absorb the length change of the rope. When the rope
+        // compresses (scale < 1), the pulley rides close to the deck knot and post. When it extends
+        // (scale > 1), the pulley clips through a different post farther fore. One symmetric, unclamped ramp
+        // handles both: OffsetY is proportional to (scale - 1). It is negative (up the chain, toward the
+        // root) when compressed and positive (down the chain) when extended. PulleyLiftPerScaleUnit is a
+        // tuned constant, not a closed-form solve.
         //
-        // offsetX/offsetZ must be emitted explicitly (as 0) alongside offsetY: AnimationKeyFrameElement's
-        // PositionSet is true if ANY offset axis is present, but lerpKeyFrameElement then unconditionally
-        // reads .Value on all three - an omitted axis throws "Nullable object must have a value" every
-        // frame this element is keyframed, not just a cosmetic default-to-zero.
+        // offsetX and offsetZ must be written as 0 with offsetY. PositionSet of AnimationKeyFrameElement is
+        // true if any offset axis is present, and lerpKeyFrameElement then reads .Value on all three. An
+        // omitted axis throws "Nullable object must have a value" on every frame that has this element.
         float stbdPulleyScale = Math.Abs(rStbd.scale) > 1e-6f ? 1f / rStbd.scale : 1f;
         float portPulleyScale = Math.Abs(rPort.scale) > 1e-6f ? 1f / rPort.scale : 1f;
         float stbdLift = PulleyLiftPerScaleUnit * (rStbd.scale - 1f);
@@ -660,15 +606,12 @@ for (int bi = 0; bi < branches.Length; bi++)
     float Dist(float[] a, float[] b) =>
         (float)Math.Sqrt(Math.Pow(a[0] - b[0], 2) + Math.Pow(a[1] - b[1], 2) + Math.Pow(a[2] - b[2], 2));
 
-    // Bakes `angles` (walked in order away from zero, continuity-seeded from sideSeed*) and bisects any
-    // adjacent pair where the ENGINE's own linear interpolation (matching lerpKeyFrameElement: raw lerp of
-    // rootRx/Y/Z and scale, at the true fractional frame position between the two neighbours) would render
-    // a position more than PositionThresholdBlocks away from the true solved position at that same point -
-    // a direct measure of the actual visible gap, not an angular proxy (Euler-degree deltas can diverge
-    // near-singular configurations even when the real positional error stays small, and vice versa).
-    // Repeats until stable or MaxRefineIterationsPerSide is hit. A candidate midpoint that would round to
-    // the SAME baked frame as either neighbour is dropped (integer frame resolution exhausted right there,
-    // not fixable by further subdivision) rather than looping forever trying to insert a duplicate frame.
+    // Bakes `angles`, walked in order away from zero and seeded from sideSeed*. For each adjacent pair, it
+    // compares the true solved position at the midpoint with the position that the linear interpolation of
+    // the engine renders there. That interpolation matches lerpKeyFrameElement: a raw lerp of rootRx/Y/Z and
+    // scale at the true fractional frame. If the gap exceeds PositionThresholdBlocks, the method inserts the
+    // midpoint. It repeats until stable or until MaxRefineIterationsPerSide. A midpoint that rounds to the
+    // same baked frame as a neighbor is dropped, because the integer frame resolution is exhausted there.
     List<float> RefineSide(List<float> seedAngles, (float x, float y, float z)? sideSeedStbd, (float x, float y, float z)? sideSeedPort)
     {
         var angles = seedAngles.Distinct().OrderBy(a => Math.Abs(a)).ToList();

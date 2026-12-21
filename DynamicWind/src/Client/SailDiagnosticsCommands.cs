@@ -1,3 +1,5 @@
+// Client chat commands for sail diagnostics: .dwind sail and .dwind sailgraph.
+
 using System.Text;
 using DynamicWind.Client.Gui;
 using DynamicWind.Config;

@@ -1,3 +1,5 @@
+// Server mod system: runs the pressure simulation, syncs config and field state, and applies the server patches.
+
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -38,7 +40,8 @@ public class DynamicWindModServer : DynamicWindModCommon
         DynamicWindRuntime.ServerField = Field;
         DynamicWindRuntime.ServerConfig = Config;
 
-#pragma warning disable CA1416 // Algernons Terrain Sampler is a hard dependency (see modinfo.json), not actually Windows-only
+// Algernons Terrain Sampler is a hard dependency (see modinfo.json), not actually Windows-only
+#pragma warning disable CA1416
         sampler = api.ModLoader.GetModSystem<TerrainSamplerMod>();
         if (sampler == null)
         {
@@ -118,14 +121,14 @@ public class DynamicWindModServer : DynamicWindModCommon
         }
     }
 
-    // Per-player centre (world x, z) of the terrain window last sent; a uid in `terrainGridPending` has a
+    // Per-player center (world x, z) of the terrain window last sent; a uid in `terrainGridPending` has a
     // build in flight. Main-thread only, except the build itself, which runs on the thread pool.
     private readonly Dictionary<string, (double X, double Z)> terrainGridSent = new();
     private readonly HashSet<string> terrainGridPending = new();
 
     /// <summary>
     /// Keeps each player's terrain window fresh: sends one when they have none, and again once they stray
-    /// <see cref="TerrainHeightGrid.ResendDistance"/> from its centre. Skipped when orographic wind is off
+    /// <see cref="TerrainHeightGrid.ResendDistance"/> from its center. Skipped when orographic wind is off
     /// or there is no sampler. Sampling runs off the main thread (the sim thread already calls the sampler
     /// the same way); the packet is queued back to the main thread to send.
     /// </summary>

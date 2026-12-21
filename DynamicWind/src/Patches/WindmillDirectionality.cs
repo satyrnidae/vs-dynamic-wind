@@ -1,3 +1,5 @@
+// Server Harmony patches that make windmill power and spin direction follow the wind direction.
+
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -11,33 +13,36 @@ using Vintagestory.GameContent.Mechanics;
 namespace DynamicWind.Patches;
 
 /// <summary>
-/// Server Harmony patch giving windmills directional response. Vanilla
-/// <see cref="BEBehaviorWindmillRotor"/>.CheckWindSpeed sets its scalar <c>windSpeed</c> from
-/// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c> - the same raw, undirected vanilla
-/// noise source <see cref="Client.Patches.HudClockWindPatch"/> has to work around - which is completely
-/// disconnected from this mod's actual wind field (front excess, jetstream noise, orographic slowdown,
-/// occlusion). Our postfix OVERWRITES it (not scales it) with the magnitude of the real, hooked wind at
-/// this block (<see cref="IBlockAccessor.GetWindSpeedAt"/>, the same value the HUD/particles/etc. see),
-/// then scales it by |cos theta| between that wind and the rotor axle (<c>ownFacing</c>) rescaled onto
-/// [<see cref="WindmillMinEfficiency"/>, 1] - parallel = full power, perpendicular = the
-/// minimum efficiency (NOT a flat floor on the result: the whole curve is remapped, so power
-/// still varies continuously across every angle) - and records the SIGN of the alignment: when the wind
-/// comes from behind the rotor (cos theta &lt; 0) the mill should turn backwards. Exactly edge-on that sign is
-/// numerical noise, so the direction there comes from which SIDE the wind passes on instead
-/// (<see cref="PerpendicularDeadBand"/>).
+/// Server Harmony patch that gives windmills a directional response.
 ///
-/// A real windmill has rotational inertia - its sails don't track a gusty/shifting wind instantaneously -
-/// so both the wind's SPEED and its ALIGNMENT (direction) are eased per-rotor (<see cref="SmoothState"/>)
-/// toward their raw per-tick readings (<see cref="SpeedEaseRatePerSecond"/>) rather than snapped to them,
-/// using vanilla's own tick <c>dt</c> (CheckWindSpeed already runs on a 1s <c>RegisterGameTickListener</c>).
-/// Reversal is decided from the EASED alignment too, so a shifting wind eases the mill smoothly down through
-/// a stall and back up the other way instead of flipping direction outright the instant the raw wind does.
+/// Vanilla <see cref="BEBehaviorWindmillRotor"/>.CheckWindSpeed sets its scalar <c>windSpeed</c> from
+/// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>. That is the raw, undirected vanilla
+/// noise that <see cref="Client.Patches.HudClockWindPatch"/> also works around. It has no link to the wind
+/// field of this mod (front excess, jetstream noise, orographic slowdown, occlusion).
 ///
-/// The engine can't reverse from a negative windSpeed alone (<see cref="BEBehaviorMPRotor"/>.GetTorque
-/// does <c>Max(0, ...)</c>, so a negative target just stalls). So we keep windSpeed as the positive torque
-/// magnitude. For a wind-reversed rotor, a GetTorque prefix flips the rotor's <c>propagationDir</c> and a
-/// finalizer restores it, which drives the mechanical network the other way and keeps vanilla's speed
-/// governor working in reverse.
+/// The postfix replaces that value. It does not scale it. The new value is the magnitude of the hooked wind
+/// at this block (<see cref="IBlockAccessor.GetWindSpeedAt"/>), the same value that the HUD and particles
+/// see. The postfix multiplies it by |cos theta| between the wind and the rotor axle (<c>ownFacing</c>),
+/// rescaled onto [<see cref="WindmillMinEfficiency"/>, 1]. Parallel wind gives full power and perpendicular
+/// wind gives the minimum efficiency. The rescale is not a floor on the result: power still changes
+/// continuously at every angle.
+///
+/// The postfix also records the sign of the alignment. If the wind comes from behind the rotor
+/// (cos theta &lt; 0), the mill turns backwards. Exactly edge-on, that sign is numerical noise. There, the
+/// side on which the wind passes sets the direction (<see cref="PerpendicularDeadBand"/>).
+///
+/// A real windmill has rotational inertia, so its sails do not follow a gusty or shifting wind at once.
+/// The patch eases the speed and the alignment of each rotor (<see cref="SmoothState"/>) toward the raw
+/// reading of each tick (<see cref="SpeedEaseRatePerSecond"/>). It uses the vanilla tick <c>dt</c>, because
+/// CheckWindSpeed already runs on a 1 s <c>RegisterGameTickListener</c>. The eased alignment also decides
+/// reversal. A shifting wind therefore slows the mill through a stall and back up the other way. It does
+/// not flip the direction at the same instant as the raw wind.
+///
+/// The engine cannot reverse from a negative windSpeed, because <see cref="BEBehaviorMPRotor"/>.GetTorque
+/// applies <c>Max(0, ...)</c> and a negative target only stalls. The patch therefore keeps windSpeed as the
+/// positive torque magnitude. For a wind-reversed rotor, a GetTorque prefix flips the
+/// <c>propagationDir</c> of the rotor and a finalizer restores it. This drives the mechanical network the
+/// other way and keeps the vanilla speed governor working in reverse.
 /// </summary>
 internal static class WindmillDirectionality
 {
@@ -52,7 +57,7 @@ internal static class WindmillDirectionality
     // between forward and reverse on rounding alone. Inside this band the direction instead comes from
     // which SIDE the wind passes on (the cross product): from the rotor's left it turns counter-clockwise,
     // from its right, clockwise. Outside the band the alignment sign rules as before, so head-on and
-    // from-behind behaviour is untouched.
+    // from-behind behavior is untouched.
     private const double PerpendicularDeadBand = 0.02;
 
     // A reversal ramps the rotor's own output down through zero BEFORE the network flip is published, then
@@ -77,7 +82,8 @@ internal static class WindmillDirectionality
         public bool Initialized;
         /// <summary>Output scale in [0,1]: driven to 0 while a reversal is pending, back to 1 after it lands.</summary>
         public double Ramp = 1.0;
-        /// <summary>Spin direction actually published to the network - flips only once <see cref="Ramp"/> reaches 0.</summary>
+        /// <summary>Spin direction actually published to the network - flips only once <see cref="Ramp"/> reaches
+        /// 0.</summary>
         public bool Reversed;
         public bool HasDirection;
     }
@@ -137,7 +143,7 @@ internal static class WindmillDirectionality
         ICoreAPI api = __instance.Blockentity.Api;
 
         // Align against the rotor's own facing axis. (The earlier "E/W<->N/S reversed" report was a
-        // spin-DIRECTION inversion - a 180deg flip - not a 90deg axis swap, so we keep ownFacing and flip the
+        // spin-DIRECTION inversion - a 180deg flip - not a 90deg axis swap, so the code keeps ownFacing and flip the
         // sign below instead of rotating the axis.)
         double ax = axle.Normalf.X;
         double az = axle.Normalf.Z;
@@ -172,12 +178,12 @@ internal static class WindmillDirectionality
             state.Cross += (cross - state.Cross) * ease;
         }
 
-        // WindmillMinEfficiency is the efficiency of a rotor sitting exactly PERPENDICULAR to the wind, so
-        // it rescales the alignment curve: |alignment| 0 -> MinEfficiency, 1 (head-on) -> full. Clamping the
-        // magnitude to it instead (max(|dot|, min)) would flatten the whole band below MinEfficiency to one
-        // constant - every rotor from perpendicular out to half-aligned turning at identical speed - and
-        // would hold full MinEfficiency power right up to the crossing, so the mill snaps into reverse
-        // instead of easing down through a stall the way the eased alignment below intends.
+        // WindmillMinEfficiency is the efficiency of a rotor exactly perpendicular to the wind, so it rescales
+        // the alignment curve: |alignment| 0 gives MinEfficiency and 1 (head-on) gives full power. A clamp
+        // (max(|dot|, min)) would flatten the whole band below MinEfficiency to one constant. Every rotor
+        // from perpendicular to half-aligned would then turn at the same speed. The clamp would also hold
+        // full MinEfficiency power up to the crossing, so the mill would snap into reverse. The eased
+        // alignment below is meant to slow it down through a stall instead.
         double aligned = Math.Min(1.0, Math.Abs(state.Dot));
         double minEff = WindmillMinEfficiency;
         double mag = minEff + (1.0 - minEff) * aligned;
@@ -230,7 +236,7 @@ internal static class WindmillDirectionality
         // windSpeed stays the positive torque MAGNITUDE; reversal is done by flipping the drive direction
         // in GetTorque (so the vanilla speed governor still caps the speed - negating torque does not).
         // This OVERWRITES vanilla's own windSpeed rather than scaling it, since that value never agreed
-        // with our field in the first place.
+        // with the field of this mod.
         fWindSpeed.SetValue(__instance, state.Len * mag * state.Ramp);
     }
 

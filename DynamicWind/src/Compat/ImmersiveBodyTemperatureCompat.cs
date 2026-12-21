@@ -1,3 +1,5 @@
+// Optional compatibility patch that feeds the humidity of this mod into the Immersive Body Temperature mod.
+
 using System;
 using System.Reflection;
 using DynamicWind.Config;

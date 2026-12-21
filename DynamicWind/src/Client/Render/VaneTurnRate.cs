@@ -1,3 +1,5 @@
+// Turn rate for the vane renderers. A vane turns slowly in light wind and quickly in strong wind.
+
 using System;
 using DynamicWind.Utils;
 using Vintagestory.API.MathTools;

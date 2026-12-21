@@ -1,3 +1,5 @@
+// Client renderer for the rotorvane: turns the vane to the wind and spins the hub.
+
 using System;
 using DynamicWind.Blocks;
 using Vintagestory.API.Client;

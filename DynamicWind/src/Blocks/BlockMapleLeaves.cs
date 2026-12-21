@@ -1,3 +1,5 @@
+// Maple leaf block that drops a samara (maple seed) for the wind to carry.
+
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
@@ -11,8 +13,8 @@ namespace DynamicWind.Blocks;
 /// <see cref="BlockLeaves"/> (assigned only to the maple / crimson-king-maple variants via a
 /// <c>classByType</c> patch) because the leaf random-tick is dispatched by the engine straight to
 /// <see cref="Block.ShouldReceiveServerGameTicks"/>/<see cref="Block.OnServerGameTick"/> - neither is
-/// forwarded to block behaviours, so a behaviour could never hook it. We keep vanilla decay ticking and
-/// add a very rare, wind- and season-gated seed drop on top.
+/// forwarded to block behaviors, so a behavior can never hook it. This class keeps the vanilla decay tick
+/// and adds a very rare seed drop that depends on wind and season.
 ///
 /// Rules:
 ///  - Local wind speed at the leaf must exceed <see cref="MinWindSpeed"/> (90%).
@@ -34,7 +36,7 @@ public class BlockMapleLeaves : BlockLeaves
     private const float CrimsonSpringStart = 0.37f, CrimsonSpringEnd = 0.45f; // mid-May -> early June
     private const float CrimsonFallStart = 0.62f, CrimsonFallEnd = 0.78f;     // late August -> early October
 
-    // Marker passed through the random-tick so OnServerGameTick knows this is our drop check, not decay.
+    // Marker passed through the random-tick so OnServerGameTick knows this is the seed drop check, not decay.
     // A boxed string (matching vanilla BlockLeaves' "melt" sentinel convention, not a bare reference
     // object) so the check is an unambiguous value comparison that survives the off-thread -> main-thread
     // tick dispatch.
@@ -88,7 +90,7 @@ public class BlockMapleLeaves : BlockLeaves
         float seasonRel = world.Calendar.GetSeasonRel(pos);
         if (!InSeason(seasonRel)) return;
 
-        // Local wind must be blowing hard (> 90%). On the server this goes through our directional wind
+        // Local wind must be blowing hard (> 90%). On the server this goes through the directional wind
         // hook, so it reflects the real field magnitude at the leaf.
         if (world.BlockAccessor.GetWindSpeedAt(pos).Length() < MinWindSpeed) return;
 

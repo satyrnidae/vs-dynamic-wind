@@ -1,3 +1,5 @@
+// Shared base for the world map layers of the mod: resample timer, projection, shader setup and legend state.
+
 using System.Reflection;
 using HarmonyLib;
 using Vintagestory.API.Client;
@@ -27,7 +29,7 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
     // sets it directly - see WorldMapManager/GuiDialogWorldMap - with no persistence of its own, for
     // vanilla layers either); a game restart otherwise always resets every layer back to whatever OnLoaded
     // sets it to. RestoreActiveState/PersistActiveState round-trip it through a client setting instead, so
-    // toggling one of our layers off in the legend actually stays off next session.
+    // toggling one of these layers off in the legend actually stays off next session.
     private string ActiveSettingsKey => "dynamicwind-maplayer-active-" + LayerGroupCode;
 
     protected DynamicWindWorldMapLayerBase(ICoreAPI api, IWorldMapManager mapSink) : base(api, mapSink) { }
@@ -62,10 +64,12 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
         activeAtRestore = Active;
     }
 
-    /// <summary>True if this GUI map element is the minimap HUD (snaps to the player), i.e. NOT the full world map.</summary>
+    /// <summary>True if this GUI map element is the minimap HUD (snaps to the player), i.e. NOT the full world
+    /// map.</summary>
     protected static bool IsMinimap(GuiElementMap mapElem) => fSnapToPlayer?.GetValue(mapElem) is bool snap && snap;
 
-    /// <summary>Advances the resample-cache timer by <paramref name="dt"/> and calls <see cref="Resample"/> when due.</summary>
+    /// <summary>Advances the resample-cache timer by <paramref name="dt"/> and calls <see cref="Resample"/> when
+    /// due.</summary>
     protected void TickResample(float dt, GuiElementMap mapElem)
     {
         accum += dt;
