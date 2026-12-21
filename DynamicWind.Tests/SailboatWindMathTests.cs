@@ -1,3 +1,5 @@
+// Unit tests for the sail thrust curves in SailboatWindMath.
+
 using System;
 using DynamicWind.Patches;
 using Xunit;
@@ -6,15 +8,15 @@ namespace DynamicWind.Tests;
 
 public class SailboatWindMathTests
 {
-    private const int P = 6; // the consts are floats, so ~1e-7 slop
+    private const int P = 6; // The constants are floats, so the tolerance is about 1e-7.
 
     [Fact]
     public void WindSpeedFraction_ZeroNegativeAndUnclamped()
     {
         Assert.Equal(0.0, SailboatWind.WindSpeedFraction(0.0));
-        Assert.Equal(0.0, SailboatWind.WindSpeedFraction(-3.0)); // floored
-        Assert.Equal(1.0, SailboatWind.WindSpeedFraction(1.0), P); // WindReference.Speed
-        Assert.Equal(2.0, SailboatWind.WindSpeedFraction(2.0), P); // not clamped at the reference
+        Assert.Equal(0.0, SailboatWind.WindSpeedFraction(-3.0)); // The fraction has a floor of 0.
+        Assert.Equal(1.0, SailboatWind.WindSpeedFraction(1.0), P); // 1.0 is WindReference.Speed.
+        Assert.Equal(2.0, SailboatWind.WindSpeedFraction(2.0), P); // No clamp at the reference speed.
     }
 
     [Fact]
@@ -24,7 +26,7 @@ public class SailboatWindMathTests
         Assert.Equal(0.25, SailboatWind.WindBoost(1.0), P);
         Assert.Equal(0.65, SailboatWind.WindBoost(2.0), P);
         Assert.Equal(-0.15, SailboatWind.WindBoost(-1.0), P);
-        // Linear: equal steps in wind give equal steps in boost.
+        // The boost is linear. Equal steps in wind give equal steps in boost.
         double d1 = SailboatWind.WindBoost(1.0) - SailboatWind.WindBoost(0.5);
         double d2 = SailboatWind.WindBoost(3.0) - SailboatWind.WindBoost(2.5);
         Assert.Equal(d1, d2, P);
@@ -33,9 +35,9 @@ public class SailboatWindMathTests
     [Fact]
     public void AngleBoost_AnchorPoints()
     {
-        Assert.Equal(0.25, SailboatWind.AngleBoost(1.0), P);   // tailwind
-        Assert.Equal(0.0, SailboatWind.AngleBoost(0.0), P);    // crosswind
-        Assert.Equal(-0.25, SailboatWind.AngleBoost(-1.0), P); // headwind
+        Assert.Equal(0.25, SailboatWind.AngleBoost(1.0), P);   // Tailwind.
+        Assert.Equal(0.0, SailboatWind.AngleBoost(0.0), P);    // Crosswind.
+        Assert.Equal(-0.25, SailboatWind.AngleBoost(-1.0), P); // Headwind.
     }
 
     [Fact]
@@ -47,14 +49,14 @@ public class SailboatWindMathTests
     [Fact]
     public void AngleBoost_TackingBumpIsPositiveBetweenHeadwindAndCrosswind()
     {
-        // The bump is positive from crosswind out to about cosGamma -0.75 (zero crossing at
-        // s = 1 - 0.25/1.05). Past that, the headwind penalty takes over.
+        // The bump is positive from crosswind to a cosGamma of about -0.75. The zero crossing is at
+        // s = 1 - 0.25/1.05. Past that point, the headwind penalty is larger than the bump.
         foreach (double cg in new[] { -0.7, -0.5, -0.3, -0.1 })
             Assert.True(SailboatWind.AngleBoost(cg) > 0, $"cosGamma {cg}");
         Assert.True(SailboatWind.AngleBoost(-0.9) < 0);
-        // Derived: -0.25 s + 1.05 s (1 - s) at s = 0.5.
+        // The expected value is -0.25 s + 1.05 s (1 - s) at s = 0.5.
         Assert.Equal(0.1375, SailboatWind.AngleBoost(-0.5), P);
-        // The peak, found by scan, lies near +15%.
+        // A scan finds the peak near +15%.
         double peak = double.MinValue;
         for (double cg = -1.0; cg <= 0.0; cg += 0.001) peak = Math.Max(peak, SailboatWind.AngleBoost(cg));
         Assert.InRange(peak, 0.14, 0.16);
@@ -101,7 +103,7 @@ public class SailboatWindMathTests
     [Fact]
     public void Blended_MovesMonotonicallyFromRawToEfficiency()
     {
-        // cosGamma = 1: raw 0.25 falls toward the 0 efficiency, strictly decreasing, with no overshoot.
+        // At cosGamma = 1, the raw value 0.25 falls toward the 0 efficiency. The fall is strict and has no overshoot.
         double prev = SailboatWind.CrosswindBlendedAngleBoost(1.0, 45.0);
         for (double trim = 46; trim <= 90; trim += 1)
         {
@@ -110,7 +112,7 @@ public class SailboatWindMathTests
             Assert.True(v >= SailboatWind.SailCrosswindEfficiency - 1e-9);
             prev = v;
         }
-        // Derived: square-root ramp, so halfway (67.5 deg) is raw * (1 - sqrt(0.5)).
+        // The ramp is a square root. At the halfway angle (67.5 deg), the result is raw * (1 - sqrt(0.5)).
         Assert.Equal(0.25 * (1 - Math.Sqrt(0.5)), SailboatWind.CrosswindBlendedAngleBoost(1.0, 67.5), P);
     }
 
@@ -128,7 +130,7 @@ public class SailboatWindMathTests
     [Fact]
     public void FactorForCosGamma_NeutralPointIsBelowOneInCalmAir()
     {
-        // Crosswind, dead calm, no trim: 1 + (-0.15) + 0.
+        // Crosswind, dead calm and no trim give 1 + (-0.15) + 0.
         Assert.Equal(0.85, SailboatWind.FactorForCosGamma(0.0, 0.0, 0.0), P);
     }
 
@@ -143,8 +145,8 @@ public class SailboatWindMathTests
     [Fact]
     public void SailNormal_PlusNinetyRotatesPerTheFormula()
     {
-        // (tx cos - tz sin, tx sin + tz cos) at +90 deg: heading +X turns to +Z.
-        // The test pins the formula only, not which side +Z is.
+        // The formula is (tx cos - tz sin, tx sin + tz cos). At +90 deg, a heading of +X turns to +Z.
+        // The test checks the formula only. It does not check which side of the boat +Z is.
         (double nx, double nz) = SailboatWind.SailNormal(1.0, 0.0, 90.0);
         Assert.Equal(0.0, nx, 6);
         Assert.Equal(1.0, nz, 6);

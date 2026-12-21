@@ -1,15 +1,19 @@
+// Unit meshes for the front line decorations: triangles for cold fronts and half-discs for warm fronts.
+
 using System;
 using Vintagestory.API.Client;
 
 namespace DynamicWind.Utils;
 
-/// <summary>Reusable unit meshes for procedural front-line decorations (cold/warm front pips/bumps, see
-/// <see cref="DynamicWind.Client.MapLayers.FrontMapLayer"/>). Both shapes hinge at local X=0 (Y in [-1, 1])
-/// and poke out to X=+1, so <c>Translate(sx,sy,z).RotateZ(angle).Scale(pokeLen, halfWidth, 0)</c> protrudes
-/// the decoration from its anchor point in the front's local facing direction.</summary>
+/// <summary>Reusable unit meshes for the procedural decorations of front lines, the cold front pips and the
+/// warm front bumps (see <see cref="DynamicWind.Client.MapLayers.FrontMapLayer"/>). Both shapes hinge at
+/// local X = 0, with Y in [-1, 1], and extend to X = +1. The transform
+/// <c>Translate(sx,sy,z).RotateZ(angle).Scale(pokeLen, halfWidth, 0)</c> therefore extends the decoration
+/// from its anchor point in the local facing direction of the front.</summary>
 public static class ShapeMeshUtil
 {
-    /// <summary>An isoceles triangle: hinge edge at x=0 (y=-1..1), apex poking out to x=1 - the cold-front pip.</summary>
+    /// <summary>The cold front pip. It is an isosceles triangle with its hinge edge at x = 0 (y = -1..1) and
+    /// its apex at x = 1.</summary>
     public static MeshData GetTriangle()
     {
         var mesh = new MeshData();
@@ -31,16 +35,16 @@ public static class ShapeMeshUtil
         return mesh;
     }
 
-    /// <summary>A half-disc fan: flat diameter at x=0 (y=-1..1) around a hinge centre at the origin, bulging
-    /// out to x=1 at y=0 - the warm-front hemicircle bump.</summary>
+    /// <summary>The warm front bump. It is a half-disc fan with its flat diameter at x = 0 (y = -1..1),
+    /// around a hinge center at the origin. It extends to x = 1 at y = 0.</summary>
     public static MeshData GetSemicircle(int segments = 8)
     {
         int rimCount = segments + 1;
-        int vertCount = rimCount + 1; // + centre
+        int vertCount = rimCount + 1; // The extra vertex is the center.
         var xyz = new float[vertCount * 3];
         var uv = new float[vertCount * 2];
 
-        // Centre (the hinge point on the line).
+        // The center is the hinge point on the line.
         xyz[0] = 0f; xyz[1] = 0f; xyz[2] = 0f;
 
         for (int k = 0; k <= segments; k++)

@@ -1,3 +1,5 @@
+// One-shot squeak sound that a vane plays when it starts to turn to a new wind bearing.
+
 using System;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -6,16 +8,16 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Client.Render;
 
 /// <summary>
-/// Shared by <see cref="WeathervaneRenderer"/> and <see cref="RotorvaneRenderer"/>: plays a one-shot metal
-/// squeak whenever the vane's eased yaw starts actively swinging toward a new wind bearing (edge-triggered
-/// on "was aligned, now turning" so a steady wind doesn't retrigger it every frame). Each play picks either
-/// the first or last second of the clip at random. Volume scales with the delta angle at the moment it
-/// triggers - the bigger the swing still ahead of it (so the faster it eases to catch up), the louder, up
-/// to full volume at a 180deg reversal; a small correction barely creaks.
+/// Plays a one-shot metal squeak when the eased yaw of a vane starts to swing toward a new wind bearing.
+/// <see cref="WeathervaneRenderer"/> and <see cref="RotorvaneRenderer"/> both use it. The trigger is an
+/// edge from "aligned" to "turning", so a steady wind does not trigger it again every frame. Each play
+/// takes the first or the last second of the clip at random. The volume scales with the remaining swing
+/// angle at the trigger. A larger swing makes the vane ease faster and the squeak louder. A 180 deg
+/// reversal gives full volume, and a small correction gives almost no sound.
 /// </summary>
 internal sealed class TurnSqueakSound
 {
-    private const float TurnThreshold = 0.03f; // radians; below this counts as "aligned", not turning
+    private const float TurnThreshold = 0.03f; // Radians. A smaller angle counts as aligned, not turning.
     private const float SegmentSeconds = 1f;
     private const float MaxVolume = 1f;
     private static readonly AssetLocation SoundLocation = new("dynamicwind", "sounds/metalcreak.ogg");
@@ -30,7 +32,8 @@ internal sealed class TurnSqueakSound
         this.pos = pos;
     }
 
-    /// <summary>Call once per unpaused frame with the vane's current eased yaw and its target yaw (may be NaN).</summary>
+    /// <summary>Call this once per frame while the game is not paused. Pass the current eased yaw of the
+    /// vane and its target yaw. The target yaw can be NaN.</summary>
     public void Update(float currentYaw, float target)
     {
         float delta = float.IsNaN(target) ? 0f : GameMath.AngleRadDistance(currentYaw, target);

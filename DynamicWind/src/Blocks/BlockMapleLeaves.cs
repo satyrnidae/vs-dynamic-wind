@@ -1,3 +1,5 @@
+// Maple leaf block that drops a samara (maple seed) for the wind to carry.
+
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.Common;
@@ -7,20 +9,20 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Maple branchy-leaf block that drops a samara (maple seed) on the wind. Subclasses vanilla
-/// <see cref="BlockLeaves"/> (assigned only to the maple / crimson-king-maple variants via a
-/// <c>classByType</c> patch) because the leaf random-tick is dispatched by the engine straight to
-/// <see cref="Block.ShouldReceiveServerGameTicks"/>/<see cref="Block.OnServerGameTick"/> - neither is
-/// forwarded to block behaviours, so a behaviour could never hook it. We keep vanilla decay ticking and
-/// add a very rare, wind- and season-gated seed drop on top.
+/// Maple branchy leaf block that drops a samara (maple seed) on the wind. It subclasses the vanilla
+/// <see cref="BlockLeaves"/>. A <c>classByType</c> patch assigns it only to the maple and crimson king
+/// maple variants. A subclass is necessary, because the engine sends the random leaf tick directly to
+/// <see cref="Block.ShouldReceiveServerGameTicks"/> and <see cref="Block.OnServerGameTick"/>. The engine
+/// does not forward these calls to block behaviors, so a behavior cannot receive them. This class keeps
+/// the vanilla decay tick and adds a very rare seed drop that depends on wind and season.
 ///
 /// Rules:
-///  - Local wind speed at the leaf must exceed <see cref="MinWindSpeed"/> (90%).
-///  - In season: regular maple (sugar/Norway) late summer -> end of October; crimson king maple also in
-///    late spring (mid-May -> early June). Windows are expressed in hemisphere-aware
-///    <see cref="IGameCalendar.GetSeasonRel"/> (0..1) so southern-hemisphere trees drop in their own
-///    local autumn/spring.
-///  - Very low chance per tick (1 in 10 000), with a per-position cooldown of at least one game hour.
+///  - The local wind speed at the leaf must be more than <see cref="MinWindSpeed"/> (90%).
+///  - The date must be in season. A regular maple (sugar or Norway) drops from late summer to the end of
+///    October. A crimson king maple also drops in late spring (mid-May to early June).
+///  - The windows use the hemisphere-aware <see cref="IGameCalendar.GetSeasonRel"/> (0..1). A tree in the
+///    southern hemisphere therefore drops in its own local autumn and spring.
+///  - The chance per tick is very low (1 in 10 000). Each position has a cooldown of at least one game hour.
 /// </summary>
 public class BlockMapleLeaves : BlockLeaves
 {
@@ -28,19 +30,20 @@ public class BlockMapleLeaves : BlockLeaves
     private const double CooldownHours = 1.0;
     private const double MinWindSpeed = 0.1;
 
-    // Season windows in GetSeasonRel (0..1). North: seasonRel == YearRel, so Month = ceil(seasonRel*12);
-    // these correspond to the calendar months requested. South is auto-offset half a year by the engine.
-    private const float MapleStart = 0.62f, MapleEnd = 0.835f;                // late summer -> end of October
-    private const float CrimsonSpringStart = 0.37f, CrimsonSpringEnd = 0.45f; // mid-May -> early June
-    private const float CrimsonFallStart = 0.62f, CrimsonFallEnd = 0.78f;     // late August -> early October
+    // Season windows in GetSeasonRel (0..1). In the north, seasonRel == YearRel, so Month = ceil(seasonRel*12).
+    // The windows match the requested calendar months. The engine offsets the south by half a year.
+    private const float MapleStart = 0.62f, MapleEnd = 0.835f;                // Late summer to end of October.
+    private const float CrimsonSpringStart = 0.37f, CrimsonSpringEnd = 0.45f; // Mid-May to early June.
+    private const float CrimsonFallStart = 0.62f, CrimsonFallEnd = 0.78f;     // Late August to early October.
 
-    // Marker passed through the random-tick so OnServerGameTick knows this is our drop check, not decay.
-    // A boxed string (matching vanilla BlockLeaves' "melt" sentinel convention, not a bare reference
-    // object) so the check is an unambiguous value comparison that survives the off-thread -> main-thread
-    // tick dispatch.
+    // Marker that the random tick passes, so that OnServerGameTick can tell the seed drop check from decay.
+    // It is a boxed string, as in the "melt" marker convention of vanilla BlockLeaves, and not a bare
+    // reference object. The check is then a clear value comparison, and it stays valid after the tick
+    // moves from the worker thread to the main thread.
     private const string MapleDropMarker = "mapledrop";
 
-    // Per-position drop cooldown (server, main-thread only). Key = (x, y, z); value = last drop game-hour.
+    // Drop cooldown per position (server, main thread only). The key is (x, y, z). The value is the game hour of the
+    // last drop.
     private static readonly Dictionary<(int, int, int), double> lastDropHour = new();
 
     private bool isMapleLeaf;
@@ -50,7 +53,7 @@ public class BlockMapleLeaves : BlockLeaves
     public override void OnLoaded(ICoreAPI api)
     {
         base.OnLoaded(api);
-        string wood = LastCodePart(0);  // leavesbranchy-<type>-<wood>
+        string wood = LastCodePart(0);  // The code is leavesbranchy-<type>-<wood>.
         string type = LastCodePart(1);
         isCrimson = wood == "crimsonkingmaple";
         isMapleLeaf = (wood == "maple" || isCrimson) && type.StartsWith("grown");
@@ -59,8 +62,8 @@ public class BlockMapleLeaves : BlockLeaves
 
     public override bool ShouldReceiveServerGameTicks(IWorldAccessor world, BlockPos pos, Random offThreadRandom, out object extra)
     {
-        // Preserve vanilla decay ticking; additionally, on a rare independent roll, schedule a wind-drop
-        // check on the main thread. (Runs off-thread, so only the random roll happens here.)
+        // Keep the vanilla decay tick. On a rare independent roll, also schedule a wind drop check on the
+        // main thread. This method runs on a worker thread, so only the random roll happens here.
         bool baseWants = base.ShouldReceiveServerGameTicks(world, pos, offThreadRandom, out extra);
         if (isMapleLeaf && offThreadRandom.NextDouble() < DropChancePerTick)
         {
@@ -84,15 +87,15 @@ public class BlockMapleLeaves : BlockLeaves
     {
         if (seedCode == null) return;
 
-        // In season for this maple type?
+        // Check that the date is in season for this maple type.
         float seasonRel = world.Calendar.GetSeasonRel(pos);
         if (!InSeason(seasonRel)) return;
 
-        // Local wind must be blowing hard (> 90%). On the server this goes through our directional wind
-        // hook, so it reflects the real field magnitude at the leaf.
+        // The local wind must be strong (more than 90%). On the server, this query goes through the
+        // directional wind hook, so it gives the real field magnitude at the leaf.
         if (world.BlockAccessor.GetWindSpeedAt(pos).Length() < MinWindSpeed) return;
 
-        // At least one game hour between drops at any given leaf.
+        // Each leaf waits at least one game hour between drops.
         double now = world.Calendar.TotalHours;
         var key = (pos.X, pos.Y, pos.Z);
         if (lastDropHour.TryGetValue(key, out double last) && now - last < CooldownHours) return;
@@ -101,7 +104,7 @@ public class BlockMapleLeaves : BlockLeaves
 
         Item? seed = world.GetItem(seedCode);
         if (seed == null) return;
-        // Spawn just below the leaf; the low-density samara then drifts on the wind via vanilla EntityItem.
+        // Spawn the seed just below the leaf. Vanilla EntityItem then moves the low-density samara on the wind.
         world.SpawnItemEntity(new ItemStack(seed), pos.ToVec3d().Add(0.5, 0.0, 0.5));
     }
 
@@ -112,7 +115,7 @@ public class BlockMapleLeaves : BlockLeaves
         return s >= MapleStart && s <= MapleEnd;
     }
 
-    /// <summary>Drop expired cooldown entries once the table grows, so it can't accumulate unbounded.</summary>
+    /// <summary>Removes expired cooldown entries when the table grows, so the table has a size limit.</summary>
     private static void PruneCooldowns(double now)
     {
         if (lastDropHour.Count < 4096) return;

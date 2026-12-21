@@ -1,3 +1,5 @@
+// Marching-squares contour tracing over a regular scalar grid, for isobars and front lines.
+
 using System;
 using System.Collections.Generic;
 using Vintagestory.API.MathTools;
@@ -5,12 +7,14 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Utils;
 
 /// <summary>
-/// Generic marching-squares contour extraction over a regular scalar grid - used by
-/// <see cref="Client.MapLayers.FrontMapLayer"/> for isobars (traced over the whole visible viewport) and
-/// by <see cref="PressureSystem.FrontComputer"/> for front lines where two cells' footprints overlap
-/// enough that the single-cell analytic ellipse (<see cref="EllipseGeometry.RadiusToward(PressureCell,double,double)"/>)
-/// would no longer match the true (summed) pressure field. Contains no game-specific knowledge - callers
-/// supply the sampled grid and get back raw, unordered line segments at a target level.
+/// Generic marching squares contour extraction over a regular scalar grid. Two classes use it:
+/// - <see cref="Client.MapLayers.FrontMapLayer"/> traces isobars over the whole visible viewport.
+/// - <see cref="PressureSystem.FrontComputer"/> traces front lines where the footprints of two cells
+///   overlap. There, the single-cell analytic ellipse
+///   (<see cref="EllipseGeometry.RadiusToward(PressureCell,double,double)"/>) no longer matches the summed
+///   pressure field.
+/// The class has no game-specific knowledge. The caller supplies the sampled grid and gets raw, unordered
+/// line segments at a target level.
 /// </summary>
 internal static class MarchingSquares
 {
@@ -21,15 +25,16 @@ internal static class MarchingSquares
     }
 
     /// <summary>
-    /// Traces every place the field crosses <paramref name="level"/> within a regular
-    /// <paramref name="nx"/>x<paramref name="nz"/> grid of samples (row-major, x fastest,
-    /// <paramref name="values"/>[j*nx+i] sampled at world position
-    /// (<paramref name="originX"/> + i*<paramref name="step"/>, <paramref name="originZ"/> + j*<paramref name="step"/>)).
-    /// Returns disconnected 2-point segments - the standard 16-case marching-squares table, with the two
-    /// ambiguous diagonal cases (5 and 10) resolved by the average-of-four-corners test. Callers that need
-    /// one continuous ordered polyline (front lines, which sample along arc length for symbol placement)
-    /// should feed the result through <see cref="ChainSegments"/>; callers that just draw each segment as
-    /// its own stroke (isobars) can use the raw list directly.
+    /// Traces every crossing of <paramref name="level"/> in a regular grid of
+    /// <paramref name="nx"/> x <paramref name="nz"/> samples. The grid is row-major with x fastest.
+    /// <paramref name="values"/>[j*nx+i] is the sample at the world position
+    /// (<paramref name="originX"/> + i*<paramref name="step"/>, <paramref name="originZ"/> + j*<paramref
+    /// name="step"/>).
+    /// The method returns disconnected 2-point segments from the standard 16-case table. The average of the
+    /// four corners resolves the two ambiguous diagonal cases (5 and 10). A caller that needs one ordered
+    /// polyline must pass the result through <see cref="ChainSegments"/>. Front lines need this, because they
+    /// place symbols by arc length. A caller that draws each segment as a separate stroke, for example the
+    /// isobars, can use the raw list.
     /// </summary>
     public static List<Segment> Trace(float[] values, int nx, int nz, double originX, double originZ, double step, double level)
     {
@@ -38,17 +43,17 @@ internal static class MarchingSquares
         {
             for (int i = 0; i < nx - 1; i++)
             {
-                double v00 = values[j * nx + i];           // bottom-left
-                double v10 = values[j * nx + i + 1];       // bottom-right
-                double v11 = values[(j + 1) * nx + i + 1]; // top-right
-                double v01 = values[(j + 1) * nx + i];     // top-left
+                double v00 = values[j * nx + i];           // Bottom left.
+                double v10 = values[j * nx + i + 1];       // Bottom right.
+                double v11 = values[(j + 1) * nx + i + 1]; // Top right.
+                double v01 = values[(j + 1) * nx + i];     // Top left.
 
                 int caseIdx = 0;
                 if (v00 > level) caseIdx |= 1;
                 if (v10 > level) caseIdx |= 2;
                 if (v11 > level) caseIdx |= 4;
                 if (v01 > level) caseIdx |= 8;
-                if (caseIdx == 0 || caseIdx == 15) continue; // entirely below/above - no crossing
+                if (caseIdx == 0 || caseIdx == 15) continue; // All corners are below or above. No crossing.
 
                 double x0 = originX + i * step, x1 = x0 + step;
                 double z0 = originZ + j * step, z1 = z0 + step;
@@ -66,13 +71,13 @@ internal static class MarchingSquares
                     case 4: case 11: segments.Add(new Segment(Right(), Top())); break;
                     case 6: case 9: segments.Add(new Segment(Bottom(), Top())); break;
                     case 7: case 8: segments.Add(new Segment(Left(), Top())); break;
-                    case 5: // ambiguous diagonal (bottom-left + top-right above level)
+                    case 5: // Ambiguous diagonal. Bottom left and top right are above the level.
                         if ((v00 + v10 + v11 + v01) * 0.25 > level)
                         { segments.Add(new Segment(Left(), Top())); segments.Add(new Segment(Bottom(), Right())); }
                         else
                         { segments.Add(new Segment(Left(), Bottom())); segments.Add(new Segment(Right(), Top())); }
                         break;
-                    case 10: // ambiguous diagonal (bottom-right + top-left above level)
+                    case 10: // Ambiguous diagonal. Bottom right and top left are above the level.
                         if ((v00 + v10 + v11 + v01) * 0.25 > level)
                         { segments.Add(new Segment(Left(), Bottom())); segments.Add(new Segment(Right(), Top())); }
                         else
@@ -91,12 +96,12 @@ internal static class MarchingSquares
         return a + (b - a) * t;
     }
 
-    /// <summary>Greedily stitches an unordered segment bag into continuous polylines by matching
-    /// coincident endpoints (within <paramref name="mergeEps"/> world units - grid-cell-scale, since
-    /// marching-squares segments sharing a grid edge produce exactly matching interpolated endpoints up to
-    /// floating-point error). O(n^2) in segment count, which is fine for the small, LOCAL segment sets
-    /// <see cref="PressureSystem.FrontComputer"/> traces around one overlapping cell pair - not intended
-    /// for isobars' much larger whole-viewport segment sets, which don't need ordering at all.</summary>
+    /// <summary>Joins an unordered set of segments into continuous polylines. The greedy method matches
+    /// endpoints that are within <paramref name="mergeEps"/> world units of each other. Segments that share a
+    /// grid edge produce the same interpolated endpoints, apart from floating-point error, so a tolerance at
+    /// grid-cell scale is enough. The cost is O(n^2) in the segment count. That is acceptable for the small
+    /// local segment sets that <see cref="PressureSystem.FrontComputer"/> traces around one overlapping cell
+    /// pair. The method is not for isobars, which have much larger segment sets and need no order.</summary>
     public static List<Vec2d[]> ChainSegments(List<Segment> segments, double mergeEps)
     {
         var used = new bool[segments.Count];

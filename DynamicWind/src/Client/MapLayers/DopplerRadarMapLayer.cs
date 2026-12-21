@@ -1,3 +1,5 @@
+// World map layer that draws precipitation as a radar-style color overlay.
+
 using System;
 using System.Collections.Generic;
 using Cairo;
@@ -11,39 +13,45 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Client.MapLayers;
 
 /// <summary>
-/// "Doppler radar" map overlay. Samples the precipitation noise field
+/// "Doppler radar" map overlay. It samples the precipitation noise field
 /// (<see cref="WeatherSystemBase.GetPrecipitation(double,double,double,double)"/>) on a grid anchored to
-/// WORLD coordinates (fixed block step, not a fixed screen grid like the wind arrows), so rain cells sit
-/// at their true world location and scale with map zoom.
-/// Vanilla noise supplies the organic texture, but PRESSURE drives it: the radar is client-side, so it
-/// reads the client pressure field directly rather than the (server-only) rainfall coupling, and the noise
-/// is gated by that local pressure so storms appear inside lows and clear under highs.
-/// Colour ramp is greens (light->heavy rain) before yellow/orange/red, reserved for the storm core, via a
-/// CONCAVE-UP (power, not log) response - a power curve keeps light rain/storm fringes green and only the
-/// high-precip core climbs to red; an earlier log curve over-reddened faint rain instead.
-/// Snow cells use a separate blue->purple ramp, chosen from the REAL block climate (<c>GetClimateAt</c>)
-/// where the chunk is loaded - it's authoritative there and what vanilla itself uses. Outside loaded chunks
-/// there's no reliable rain-vs-snow signal (a standalone climate estimate was tried and discarded: guessing
-/// wrong would confidently paint the wrong ramp well past the radar's real data horizon), so those cells
-/// fall back to a third, type-agnostic greyscale ramp (<see cref="GreyStops"/>) that still shows intensity.
-/// Grey stops are luminance-matched to the snow ramp (same rec601 luma per step) so the grey bar reads as
-/// "the snow ramp with colour removed" rather than an unrelated palette.
-/// WORLD MAP ONLY (skips the minimap HUD, like the legend below).
-/// A static key (<see cref="BuildLegendTexture"/>, baked once as a Cairo texture) is pinned to the
-/// bottom-right corner of the map, drawn above every other overlay this mod adds to the world map so nothing
-/// (e.g. the wind arrows) can render over it; toggle the whole layer in the map legend.
+/// world coordinates. The grid has a fixed block step, unlike the fixed screen grid of the wind arrows.
+/// Rain cells therefore sit at their true world location and scale with the map zoom.
+///
+/// The vanilla noise gives the organic texture, and the pressure drives it. The weather coupling patch
+/// gates the precipitation by the local pressure, so storms appear inside lows and clear under highs.
+///
+/// Rain colors go through greens (light to heavy rain) before yellow, orange and red, which are only for
+/// the storm core. The response is a concave-up power curve, not a log curve. A power curve keeps light
+/// rain and storm fringes green, and only the core with high precipitation turns red. An earlier log curve
+/// made faint rain too red.
+///
+/// Snow cells use a separate blue-to-purple ramp. The layer selects it from the real block climate
+/// (<c>GetClimateAt</c>) where the chunk is loaded. That climate is authoritative there, and vanilla uses
+/// it too. Outside loaded chunks, no reliable rain or snow signal exists. A separate climate estimate was
+/// tried and discarded, because a wrong guess painted the wrong ramp far past the real data horizon of the
+/// radar. Those cells therefore use a third grayscale ramp with no type (<see cref="GreyStops"/>), which
+/// still shows the intensity. The gray stops match the luminance of the snow ramp (the same rec601 luma at
+/// each step). The gray bar therefore reads as the snow ramp without color, not as a separate palette.
+///
+/// The layer shows on the world map only and skips the minimap HUD, as the legend does.
+/// A static legend (<see cref="BuildLegendTexture"/>, baked once as a Cairo texture) sits in the
+/// bottom-right corner of the map. It draws above every other world map overlay of this mod, so no overlay
+/// (for example the wind arrows) can cover it. The map legend toggles the whole layer.
 /// </summary>
 public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
 {
     #region Color Ramp Data
 
-    private const double WorldStep = 48.0;      // base world size of a radar cell, blocks
-    private const double RadarRange = 1200.0;   // blocks around the player to scan
+    private const double WorldStep = 48.0;      // The base world size of a radar cell, in blocks.
+    private const double RadarRange = 1200.0;   // The scan distance around the player, in blocks.
     private const int MaxCells = 1600;
     private const float MinPrecip = 0.04f;
-    private const double RampFullPrecip = 0.9;  // precip level mapped to the red (storm-core) end
-    private const double RampExponent = 2.0;    // >1 keeps light/edge rain green; only intense precip -> red
-    private const float SnowThresholdTemp = 4f; // degC; matches vanilla WeatherDataSnapshot.snowThresholdTemp default
+    private const double RampFullPrecip = 0.9;  // The precipitation level at the red (storm core) end.
+    // An exponent above 1 keeps light and edge rain green. Only intense precipitation turns red.
+    private const double RampExponent = 2.0;
+    // The snow threshold in degC. It matches the default of the vanilla WeatherDataSnapshot.snowThresholdTemp.
+    private const float SnowThresholdTemp = 4f;
 
     private static readonly Vec4f LightGreen = Rgb(0x86, 0xF4, 0x68);
     private static readonly Vec4f MedGreen = Rgb(0x3C, 0x93, 0x25);
@@ -57,10 +65,10 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     private static readonly Vec4f Cerulean = Rgb(0x34, 0x48, 0xCF);
     private static readonly Vec4f LightPurple = Rgb(0x42, 0x20, 0xA4);
 
-    // Greyscale ramp for cells outside loaded chunks (no reliable rain-vs-snow signal there - see class
-    // remarks). Each stop is the rec601 luma (0.299R + 0.587G + 0.114B) of the matching SnowStops entry,
-    // so this reads as the snow ramp with colour removed rather than an unrelated grey scale:
-    // SkyBlue -> 168, Cerulean -> 81, LightPurple -> 57.
+    // Grayscale ramp for cells outside loaded chunks, where no reliable rain or snow signal exists (see the
+    // class remarks). Each stop is the rec601 luma (0.299R + 0.587G + 0.114B) of the matching SnowStops entry.
+    // The ramp therefore reads as the snow ramp without color, not as a separate gray scale. The values are
+    // SkyBlue 168, Cerulean 81 and LightPurple 57.
     private static readonly Vec4f LightGrey = Rgb(0xA8, 0xA8, 0xA8);
     private static readonly Vec4f MedGrey = Rgb(0x51, 0x51, 0x51);
     private static readonly Vec4f DarkGrey = Rgb(0x39, 0x39, 0x39);
@@ -73,21 +81,21 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
 
     #region Legend Layout
 
-    // Legend panel, baked once as a Cairo texture (PlayerMapLayer-style) and re-drawn as a fixed
-    // screen-space quad anchored to the bottom-right corner of the map element - a static reference for
-    // the RainStops/SnowStops ramps above, so it never needs rebuilding per-frame like the radar cells.
-    // No title row (it overlapped the "Rain" label) - height is derived from the label font's real
-    // ascent/descent (see BuildLegendTexture) so the gap above the "Rain" label matches the gap below
-    // the Light/Heavy snow labels exactly, rather than eyeballed constants.
+    // Legend panel. The layer bakes it once as a Cairo texture, as PlayerMapLayer does. It draws it again
+    // each frame as a fixed screen-space quad in the bottom-right corner of the map element. It is a static
+    // reference for the RainStops and SnowStops ramps above, so it needs no rebuild for each frame, unlike
+    // the radar cells. It has no title row, because a title overlapped the "Rain" label. The real ascent and
+    // descent of the label font set the height (see BuildLegendTexture). The gap above the "Rain" label then
+    // equals the gap below the Light/Heavy snow labels exactly, with no hand-tuned constants.
     private const int LegendWidth = 190;
-    private const int LegendMargin = 10;   // px gap from the map element's corner
-    private const int LegendPad = 12;      // px inset of the bar/text from the panel edge, top/bottom/sides
+    private const int LegendMargin = 10;   // The gap in pixels from the corner of the map element.
+    private const int LegendPad = 12;      // The inset in pixels of the bar and text from each panel edge.
     private const int LegendBarWidth = 166;
     private const int LegendBarHeight = 14;
-    private const double LegendLabelToBarGap = 6;  // row label baseline -> bar top
-    private const double LegendBarToTextGap = 12;  // bar bottom -> endpoint-label baseline
-    private const double LegendRowGap = 14;        // bottom of one row's endpoint labels -> next row label's top
-    private static readonly Vec4f White = new(1f, 1f, 1f, 1f);
+    private const double LegendLabelToBarGap = 6;  // From the row label baseline to the bar top.
+    private const double LegendBarToTextGap = 12;  // From the bar bottom to the endpoint label baseline.
+    // The gap from the bottom of the endpoint labels to the top of the next row label.
+    private const double LegendRowGap = 14;
 
     #endregion
 
@@ -127,7 +135,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     public override void Render(GuiElementMap mapElem, float dt)
     {
         if (!Active || capi == null || quad == null || weather == null) return;
-        if (IsMinimap(mapElem)) return; // world map only
+        if (IsMinimap(mapElem)) return; // World map only.
 
         TickResample(dt, mapElem);
 
@@ -153,10 +161,10 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
             capi.Render.RenderMesh(quad);
         }
 
-        // Legend: anchored to the bottom-right corner of the map element regardless of pan/zoom (a fixed
-        // screen-space overlay, not a world position). Z=65 keeps it drawn above every other overlay this
-        // mod puts on the world map (wind arrows at 60, front lines/symbols at 61.5/62) so it's never
-        // covered by them.
+        // Legend. It stays in the bottom-right corner of the map element at every pan and zoom, because it is a
+        // fixed screen-space overlay and not a world position. Z = 65 draws it above every other world map
+        // overlay of this mod (wind arrows at 60, front lines and symbols at 61.5 and 62), so they never
+        // cover it.
         if (legendTexture != null)
         {
             shader.Uniform("rgbaIn", White);
@@ -177,11 +185,11 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
 
     #region Legend Baking
 
-    /// <summary>Bakes the legend panel (rain ramp, snow ramp, row/endpoint labels) once into a Cairo
-    /// texture - PlayerMapLayer-style - since it's static reference art, not per-frame data. Panel height
-    /// is derived from the label font's actual ascent/descent so the gap from the top edge to the top of
-    /// the "Rain" label equals the gap from the bottom edge to the bottom of the Light/Heavy snow labels
-    /// (both exactly <see cref="LegendPad"/>), rather than tuned by eye.</summary>
+    /// <summary>Bakes the legend panel (rain ramp, snow ramp, row and endpoint labels) once into a Cairo
+    /// texture, as PlayerMapLayer does. It is static reference art, not data for each frame. The real ascent
+    /// and descent of the label font set the panel height. The gap from the top edge to the top of the
+    /// "Rain" label then equals the gap from the bottom edge to the bottom of the Light/Heavy snow labels.
+    /// Both gaps are exactly <see cref="LegendPad"/>, with no tuning by eye.</summary>
     private void BuildLegendTexture()
     {
         if (capi == null) return;
@@ -197,8 +205,8 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
             (Lang.Get("dynamicwind:maplegend-doppler-unloaded"), Lang.Get("dynamicwind:maplegend-light"), Lang.Get("dynamicwind:maplegend-heavy"), GreyStops),
         };
 
-        // Lay each row out top-to-bottom first (same per-row relations as before, just chained), so the
-        // exact surface height needed is known before Cairo allocates it.
+        // Lay out each row from top to bottom first, with the same relations as before in a chain. The exact
+        // surface height is then known before Cairo allocates the surface.
         var layouts = new (double rowLabelBaseline, double barTop, double textBaseline)[rows.Length];
         double y = LegendPad;
         for (int i = 0; i < rows.Length; i++)
@@ -231,9 +239,9 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
         surface.Dispose();
     }
 
-    /// <summary>Draws one legend row at explicit, pre-computed baselines: a row label, a smooth gradient
-    /// bar (matching the actual in-radar RampColor interpolation between <paramref name="stops"/>), and a
-    /// low/high-end text label under each side of the bar.</summary>
+    /// <summary>Draws one legend row at precomputed baselines. The row has a label, a smooth gradient bar and
+    /// a text label under each end of the bar. The bar uses the same RampColor interpolation between
+    /// <paramref name="stops"/> as the radar.</summary>
     private static void DrawLegendBar(Context ctx, CairoFont labelFont, double rowLabelBaseline, double barTop,
         double textBaseline, Vec4f[] stops, string rowLabel, string lowText, string highText)
     {
@@ -274,23 +282,23 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
         double playerZ = capi.World.Player?.Entity?.Pos.Z ?? 0;
         double playerY = capi.World.Player?.Entity?.Pos.Y ?? capi.World.SeaLevel;
 
-        // Only scan where data exists: the view intersected with a radar range around the player.
+        // Scan only where data exists, which is the view intersected with the radar range around the player.
         double minX = Math.Max(vb.X1, playerX - RadarRange), maxX = Math.Min(vb.X2, playerX + RadarRange);
         double minZ = Math.Max(vb.Z1, playerZ - RadarRange), maxZ = Math.Min(vb.Z2, playerZ + RadarRange);
         if (maxX <= minX || maxZ <= minZ) return;
 
-        // Fixed world step, coarsened only if the area would exceed the cell budget (far zoom-out).
+        // The world step is fixed. It becomes coarser only if the area would exceed the cell budget at far zoom.
         cellStep = CoarsenStep(WorldStep, maxX - minX, maxZ - minZ, MaxCells);
 
         double startX = Math.Floor(minX / cellStep) * cellStep;
         double startZ = Math.Floor(minZ / cellStep) * cellStep;
         double th = capi.World.Calendar.TotalDays;
 
-        // Precipitation is gated by the pressure field at its source - the WeatherCoupling patch on
-        // GetRainCloudness - so GetPrecipitation already reflects the moving lows/highs. We sample it
-        // straight, with no extra drift or gate: that guarantees the radar matches the clouds and the
-        // actual rain (which read the same gated value), and the pattern still moves because the gating
-        // pressure cells advect with the wind.
+        // The WeatherCoupling patch on GetRainCloudness gates precipitation by the pressure field at its
+        // source. GetPrecipitation therefore already includes the moving lows and highs. This layer samples it
+        // directly, with no extra drift or gate. The radar then matches the clouds and the real rain, which
+        // read the same gated value. The pattern still moves, because the gating pressure cells advect with
+        // the wind.
         for (double wx = startX; wx < maxX; wx += cellStep)
         {
             double cx = wx + cellStep * 0.5;
@@ -300,9 +308,9 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
                 float precip = weather!.GetPrecipitation(cx, playerY, cz, th);
                 if (precip < MinPrecip) continue;
 
-                // Concave-up response: normalise to the storm-core precip level, then raise to a power >1
-                // so light rain and storm fringes stay near 0 (green) and only high precip climbs toward 1
-                // (red). t = (p / full)^k, clamped.
+                // Concave-up response. Normalize to the precipitation level of the storm core, then raise to a
+                // power > 1. Light rain and storm fringes then stay near 0 (green), and only high precipitation
+                // climbs toward 1 (red). t = (p / full)^k, clamped.
                 double norm = precip / RampFullPrecip;
                 if (norm > 1) norm = 1;
                 double t = Math.Pow(norm, RampExponent);
@@ -315,12 +323,12 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     }
 
     /// <summary>
-    /// Picks which ramp a radar cell renders on. Uses the REAL block climate wherever that cell's chunk is
-    /// actually loaded - near the player it's both available and authoritative, and it's what vanilla's
-    /// own rain/snow split reads, so the overlay must agree with it rather than paint snow while rain
-    /// falls on the player's roof. Outside the loaded area <c>GetClimateAt</c> returns garbage/defaults
-    /// (see the class remarks), and there's no other reliable way to tell rain from snow that far out -
-    /// so those cells fall back to the type-agnostic <see cref="GreyStops"/> ramp instead of guessing.
+    /// Selects the ramp for a radar cell. Where the chunk of the cell is loaded, the method uses the real
+    /// block climate. Near the player, that climate is available and authoritative. The vanilla rain and
+    /// snow split reads it, so the overlay must agree with it. It must not paint snow while rain falls on
+    /// the roof of the player. Outside the loaded area, <c>GetClimateAt</c> returns invalid default values
+    /// (see the class remarks). No other reliable way exists to tell rain from snow that far away. Those
+    /// cells therefore use the <see cref="GreyStops"/> ramp, which has no type, and the method does not guess.
     /// </summary>
     private Vec4f[] SelectStops(double x, double z, double totalDays)
     {

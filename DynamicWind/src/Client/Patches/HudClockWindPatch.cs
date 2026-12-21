@@ -1,3 +1,5 @@
+// Optional patch that makes the HUD Clock wind readout show the directional wind of this mod.
+
 using System;
 using System.Reflection;
 using DynamicWind.WindSystem;
@@ -10,21 +12,21 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Client.Patches;
 
 /// <summary>
-/// Optional runtime patch for the locally-installed third-party "HUD Clock" mod (modid
-/// <see cref="HudClockModId"/>). Its own wind readout calls
-/// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c> directly - vanilla's raw scalar
-/// noise source - instead of <see cref="IBlockAccessor.GetWindSpeedAt(BlockPos)"/>, the API
-/// <see cref="DynamicWindModCommon.OnGetWindSpeed"/> actually rewrites. So it silently disagreed with
-/// this mod's true wind field and had no concept of direction at all.
+/// Optional runtime patch for the third-party "HUD Clock" mod (modid <see cref="HudClockModId"/>). The
+/// wind readout of that mod calls <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>
+/// directly. That call reads the raw vanilla scalar noise. It does not call
+/// <see cref="IBlockAccessor.GetWindSpeedAt(BlockPos)"/>, the API that
+/// <see cref="DynamicWindModCommon.OnGetWindSpeed"/> rewrites. The readout therefore disagreed with the
+/// true wind field of this mod, with no warning, and showed no direction.
 ///
-/// Postfixes HUD Clock's <c>MainHudViewModel.Tick()</c> to overwrite its private <c>_windSpeed</c>
-/// field with the correct directional magnitude, and its <c>WindText</c> getter to append an 8-point
-/// cardinal - after whatever text its own Percentage/Beaufort/Hidden setting already produced, so that
-/// setting keeps working unmodified (Hidden mode still yields null, nothing appended).
+/// A postfix on <c>MainHudViewModel.Tick()</c> writes the correct directional magnitude into the private
+/// <c>_windSpeed</c> field. A postfix on the <c>WindText</c> getter adds an 8-point cardinal name. It adds
+/// the name after the text that the Percentage, Beaufort or Hidden setting of HUD Clock produces, so that
+/// setting keeps its function. In Hidden mode, the getter returns null and the postfix adds nothing.
 ///
-/// Resolved entirely via <see cref="AccessTools"/> (HUD Clock is not a compile-time dependency; it's
-/// not even in <c>modinfo.json</c>) so a HUD Clock update that renames/removes these members just warns
-/// and no-ops instead of breaking anything.
+/// The patch finds all members through <see cref="AccessTools"/>. HUD Clock is not a compile-time
+/// dependency and is not in <c>modinfo.json</c>. If a HUD Clock update renames or removes these members,
+/// the patch logs a warning and does nothing.
 /// </summary>
 internal static class HudClockWindPatch
 {
@@ -71,9 +73,9 @@ internal static class HudClockWindPatch
         BlockPos? pos = (posProviderField.GetValue(__instance) as Delegate)?.DynamicInvoke() as BlockPos;
         if (pos == null) return;
 
-        // HUD Clock's provider gives the player's foot position; occlusion (room/skylight checks) should
-        // instead reflect what the player's head actually has sky access to; a player standing in a
-        // shallow pit with their head clear of it shouldn't read as occluded, and vice versa.
+        // The HUD Clock provider gives the foot position of the player. The occlusion checks (room and
+        // skylight) must use the head position, because the head decides sky access. A player in a shallow
+        // pit with the head above the edge must not read as occluded. The reverse case also applies.
         Entity? plr = capi.World.Player?.Entity;
         Vec3d queryPos = pos.ToVec3d();
         if (plr != null) queryPos.Y = plr.Pos.Y + plr.LocalEyePos.Y;
@@ -88,7 +90,7 @@ internal static class HudClockWindPatch
             return;
         }
 
-        // Parens are this HUD's own display style; WindCompass just gives the plain localized name.
+        // The parentheses are the display style of this HUD. WindCompass gives only the plain localized name.
         lastCardinal = "(" + WindCompass.GetName(wind.X, wind.Z) + ")";
     }
 

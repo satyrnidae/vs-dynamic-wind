@@ -1,3 +1,5 @@
+// Server chat commands for debugging: /dwind debug, /dwind cells and /dwind sail.
+
 using System;
 using System.Linq;
 using System.Text;
@@ -14,10 +16,10 @@ using Vintagestory.GameContent;
 
 namespace DynamicWind;
 
-/// <summary>Server debug/inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c>, <c>/dwind sail</c>.
-/// Client-side counterparts (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) live in <c>Client/SailTrimInput</c> -
-/// separate command trees since server (<c>/</c>) and client (<c>.</c>) chat commands are registered on
-/// different APIs, but bundled under the same <c>dwind</c> root name for parity.</summary>
+/// <summary>Server debug and inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c> and
+/// <c>/dwind sail</c>. The client commands (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) are in
+/// <c>Client/SailDiagnosticsCommands</c>. Server (<c>/</c>) and client (<c>.</c>) chat commands register
+/// on different APIs, so the trees are separate. Both use the same <c>dwind</c> root name for consistency.</summary>
 internal static class DynamicWindCommands
 {
     #region Registration
@@ -53,7 +55,7 @@ internal static class DynamicWindCommands
         double th = api.World.Calendar.TotalHours;
         Vec2d w = field.WindAt(e.Pos.X, e.Pos.Z, th);
         double mag = w.Length();
-        double bearing = Math.Atan2(w.Y, w.X) * GameMath.RAD2DEG; // 0 = East(+X), 90 = South(+Z)
+        double bearing = Math.Atan2(w.Y, w.X) * GameMath.RAD2DEG; // 0 = East (+X), 90 = South (+Z).
         double pressure = field.PressureAt(e.Pos.X, e.Pos.Y, e.Pos.Z, th);
 
         var sb = new StringBuilder();
@@ -74,10 +76,10 @@ internal static class DynamicWindCommands
     #region Sail Command
 
     /// <summary>
-    /// Reports the whole sail-trim chain for the boat the caller is sitting on, so a broken control traces
-    /// to a specific link rather than a guess: is the behaviour attached (entity patch applied), is the
-    /// baked <c>rotatesail</c> swing animation active (shape patch applied), and is the angle actually
-    /// moving when a key is held. Server-side state only - the client runs its own copy for rendering.
+    /// Reports the full sail trim chain for the boat that the caller sits in. A broken control then points to
+    /// one link. The report shows if the behavior is attached (the entity patch applied), if the baked
+    /// <c>rotatesail</c> swing animation is active (the shape patch applied), and if the angle moves while
+    /// a key is held. It shows only the server state. The client runs its own copy for rendering.
     /// </summary>
     private static TextCommandResult Sail(TextCommandCallingArgs args, ICoreServerAPI api, DynamicWindConfig config)
     {
@@ -85,42 +87,40 @@ internal static class DynamicWindCommands
         if (caller is not EntityPlayer player) return TextCommandResult.Error(Lang.Get("dynamicwind:command-error-not-player"));
 
         var sb = new StringBuilder();
-        sb.AppendLine($"config: SailboatEnabled={config.SailboatEnabled}, SailAngleEnabled={config.SailboatSailAngleEnabled}");
+        sb.AppendLine(Lang.Get("dynamicwind:command-sail-config", config.SailboatEnabled, config.SailboatSailAngleEnabled));
 
         IMountableSeat? seat = player.MountedOn;
         if (seat == null)
         {
-            sb.AppendLine("mounted: NO - sit in the boat's controllable seat, then run this again.");
+            sb.AppendLine(Lang.Get("dynamicwind:command-sail-not-mounted"));
             return TextCommandResult.Success(sb.ToString().TrimEnd());
         }
 
         Entity? boat = seat.Entity;
-        sb.AppendLine($"mounted: yes, on {boat?.Code} (id {boat?.EntityId}), seat controllable={seat.Config?.Controllable == true}");
+        sb.AppendLine(Lang.Get("dynamicwind:command-sail-mounted", boat?.Code, boat?.EntityId, seat.Config?.Controllable == true));
         if (boat == null) return TextCommandResult.Success(sb.ToString().TrimEnd());
 
         var trim = boat.GetBehavior<EntityBehaviorSailTrim>();
         if (trim == null)
         {
-            sb.AppendLine("behaviour 'dynamicwindsailtrim': NOT ATTACHED - the entity patch "
-                          + "(boat-sailed-sailtrim.json) did not apply, or the behaviour class failed to register. "
-                          + "Nothing will respond until this is fixed.");
+            sb.AppendLine(Lang.Get("dynamicwind:command-sail-behavior-missing"));
             return TextCommandResult.Success(sb.ToString().TrimEnd());
         }
 
-        sb.AppendLine($"behaviour: attached. sailPosition={boat.WatchedAttributes.GetInt("sailPosition")}, "
-                      + $"target={trim.TargetAngleDeg:0.0}deg, current={trim.CurrentAngleDeg:0.0}deg, intent={trim.TrimIntent:+0;-0;0}");
-        sb.AppendLine(trim.SwingAnimationActive
-            ? $"swing animation: active (server copy of '{EntityBehaviorSailTrim.SwingAnimCode}')"
-            : $"swing animation: NOT ACTIVE - could not find/start '{EntityBehaviorSailTrim.SwingAnimCode}'. "
-              + "The shape patch (boat-sailed-shape.json) may not have applied.");
+        sb.AppendLine(Lang.Get("dynamicwind:command-sail-behavior-state", boat.WatchedAttributes.GetInt("sailPosition"),
+            trim.TargetAngleDeg.ToString("0.0"), trim.CurrentAngleDeg.ToString("0.0"), trim.TrimIntent.ToString("+0;-0;0")));
+        sb.AppendLine(Lang.Get(trim.SwingAnimationActive
+            ? "dynamicwind:command-sail-swing-active"
+            : "dynamicwind:command-sail-swing-inactive", EntityBehaviorSailTrim.SwingAnimCode));
 
         var boxes = boat.GetBehavior<EntityBehaviorSelectionBoxes>();
         string codes = boxes?.selectionBoxes == null
-            ? "<none>"
+            ? ""
             : string.Join(", ", boxes.selectionBoxes
                 .Select(b => b.AttachPoint?.Code ?? "?")
                 .Where(c => c.StartsWith("Sheet", StringComparison.Ordinal)));
-        sb.AppendLine($"sheet selection boxes: {(codes.Length == 0 ? "<none resolved>" : codes)}");
+        sb.AppendLine(Lang.Get("dynamicwind:command-sail-sheet-boxes",
+            codes.Length == 0 ? Lang.Get("dynamicwind:command-sail-none") : codes));
         return TextCommandResult.Success(sb.ToString().TrimEnd());
     }
 
@@ -139,8 +139,8 @@ internal static class DynamicWindCommands
             sb.AppendLine(Lang.Get("dynamicwind:command-cells-header", field.Cells.Count));
             foreach (PressureCell c in field.Cells)
             {
-                double cx = c.X + c.VelX * elapsed;
-                double cz = c.Z + c.VelZ * elapsed;
+                double cx = c.XAt(elapsed);
+                double cz = c.ZAt(elapsed);
                 string typeDesc = Lang.Get(c.IsLow ? "dynamicwind:command-cell-low" : "dynamicwind:command-cell-high");
                 sb.AppendLine(Lang.Get("dynamicwind:command-cells-row", typeDesc, $"{c.Strength:0.00}", $"{c.Radius:0}", $"{c.RadiusMinor:0}", $"{cx:0}", $"{cz:0}", $"{Math.Max(0, c.DiesTotalHours - th):0.0}", $"{c.AirMassTemp:+0.00;-0.00}"));
             }

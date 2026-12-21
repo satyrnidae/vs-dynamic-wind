@@ -1,17 +1,21 @@
+// Elliptical footprint math for pressure cells.
+
 using System;
 using DynamicWind.PressureSystem;
 
 namespace DynamicWind.Utils;
 
 /// <summary>
-/// Shared elliptical-footprint math for a <see cref="PressureCell"/>: cells are elongated along their
-/// direction of travel (<see cref="PressureCell.RadiusMinor"/> along-stream, <see cref="PressureCell.Radius"/>
-/// cross-stream, rotated by <see cref="PressureCell.Orientation"/>) rather than circular. Used by both
-/// <c>WindField</c> (falloff/gradient sampling) and <c>WindFieldSimulation</c> (despawn-radius checks).
+/// Shared math for the elliptical footprint of a <see cref="PressureCell"/>. A cell is not circular. It
+/// is longer along its direction of travel. <see cref="PressureCell.RadiusMinor"/> is the along-stream
+/// radius and <see cref="PressureCell.Radius"/> is the cross-stream radius.
+/// <see cref="PressureCell.Orientation"/> rotates the ellipse. <c>WindField</c> uses this math for
+/// falloff and gradient samples. <c>WindFieldSimulation</c> uses it for despawn radius checks.
 /// </summary>
 internal static class EllipseGeometry
 {
-    /// <summary>Projects a (dx, dz) offset from a cell's centre onto its along-stream/cross-stream axes.</summary>
+    /// <summary>Projects a (dx, dz) offset from the center of a cell onto its along-stream and cross-stream
+    /// axes.</summary>
     private static void ProjectAxes(PressureCell cell, double dx, double dz,
         out double along, out double cross, out double rMinor, out double rMajor,
         out double alongX, out double alongZ, out double crossX, out double crossZ)
@@ -25,9 +29,10 @@ internal static class EllipseGeometry
     }
 
     /// <summary>
-    /// Elliptical-gaussian normalized squared distance from a cell's centre to a (dx, dz) offset (already
-    /// relative to the cell's advected position): 1.0 sits on the 1/e falloff contour. Reduces to the
-    /// familiar circular <c>dist^2/Radius^2</c> when <c>RadiusMinor == Radius</c>.
+    /// Returns the normalized squared distance of the elliptical gaussian from the center of a cell to a
+    /// (dx, dz) offset. The offset is relative to the advected position of the cell. The value 1.0 is on the
+    /// 1/e falloff contour. If <c>RadiusMinor == Radius</c>, the result equals the circular
+    /// <c>dist^2/Radius^2</c>.
     /// </summary>
     public static double Norm2(PressureCell cell, double dx, double dz)
     {
@@ -39,10 +44,10 @@ internal static class EllipseGeometry
     }
 
     /// <summary>
-    /// Outward "radial" unit direction at a (dx, dz) offset from a cell's centre, generalized to the
-    /// cell's elliptical footprint: the normalized gradient of <see cref="Norm2"/>. Reduces exactly to the
-    /// circular radial direction <c>(dx,dz)/dist</c> when <c>RadiusMinor == Radius</c>, so swirl direction
-    /// follows the ellipse's edge instead of a plain circle once a cell has elongated.
+    /// Returns the outward radial unit direction at a (dx, dz) offset from the center of a cell, for the
+    /// elliptical footprint. The value is the normalized gradient of <see cref="Norm2"/>. If
+    /// <c>RadiusMinor == Radius</c>, the result equals the circular radial direction <c>(dx,dz)/dist</c>.
+    /// The swirl direction therefore follows the edge of the ellipse when a cell becomes elongated.
     /// </summary>
     public static void Radial(PressureCell cell, double dx, double dz, out double nx, out double nz)
     {
@@ -56,16 +61,17 @@ internal static class EllipseGeometry
     }
 
     /// <summary>
-    /// The cell's elliptical footprint radius in the direction of (<paramref name="dx"/>, <paramref name="dz"/>)
-    /// (a vector from the cell's centre outward, not necessarily normalized) - same ellipse geometry as
-    /// <see cref="Norm2"/>, evaluated along this one direction rather than at a point.
+    /// Returns the radius of the elliptical footprint of the cell in the direction of
+    /// (<paramref name="dx"/>, <paramref name="dz"/>). The vector points outward from the center and does not
+    /// need to be normalized. The ellipse geometry is the same as in <see cref="Norm2"/>. This method
+    /// evaluates it along one direction and not at a point.
     /// </summary>
     public static double RadiusToward(PressureCell cell, double dx, double dz)
         => RadiusToward(cell.Radius, cell.RadiusMinor, cell.Orientation, dx, dz);
 
-    /// <summary>As <see cref="RadiusToward(PressureCell,double,double)"/> but from the raw ellipse
-    /// parameters directly, for callers (e.g. <c>FrontMapLayer</c>'s off-screen marker clamp) that only
-    /// carry a snapshot of a cell's footprint (<c>FrontMarker</c>) rather than a live <see cref="PressureCell"/>.</summary>
+    /// <summary>Same as <see cref="RadiusToward(PressureCell,double,double)"/>, but takes the raw ellipse
+    /// parameters. Some callers hold only a snapshot of the footprint (<c>FrontMarker</c>) and not a live
+    /// <see cref="PressureCell"/>. The off-screen marker clamp of <c>FrontMapLayer</c> is an example.</summary>
     public static double RadiusToward(double radius, double radiusMinor, double orientation, double dx, double dz)
     {
         double dist = Math.Sqrt(dx * dx + dz * dz);

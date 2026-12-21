@@ -1,3 +1,5 @@
+// Client renderer that turns the weathervane arrow to point downwind.
+
 using DynamicWind.Blocks;
 using Vintagestory.API.Client;
 using Vintagestory.API.MathTools;
@@ -5,10 +7,10 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Client.Render;
 
 /// <summary>
-/// Renders the rotating upper portion (the arrow) of a weathervane, easing its yaw each frame toward the
-/// current wind direction so it points DOWNWIND (away from the wind source). The static base + compass
-/// letters are baked into the block model; only the arrow is drawn here, rotated about the block's
-/// vertical centre axis.
+/// Renders the rotating upper part (the arrow) of a weathervane. Each frame, it eases the yaw toward the
+/// current wind direction, so the arrow points downwind, away from the wind source. The block model holds
+/// the static base and the compass letters. This class draws only the arrow, rotated about the vertical
+/// center axis of the block.
 /// </summary>
 public class WeathervaneRenderer : VaneRendererBase
 {
@@ -31,7 +33,8 @@ public class WeathervaneRenderer : VaneRendererBase
 
         if (!capi.IsGamePaused)
         {
-            currentYaw = VaneTurnRate.EaseYaw(currentYaw, be.GetTargetYaw(), be.GetWindSpeed(), dt, turnSqueak);
+            be.SampleWind(out float targetYaw, out double windSpeed);
+            currentYaw = VaneTurnRate.EaseYaw(currentYaw, targetYaw, windSpeed, dt, turnSqueak);
         }
 
         Vec3d cam = capi.World.Player.Entity.CameraPos;

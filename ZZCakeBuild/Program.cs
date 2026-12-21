@@ -1,3 +1,5 @@
+// Cake build script: builds the mod and packages it as a zip under Releases/.
+
 using System;
 using System.IO;
 using Cake.Common;

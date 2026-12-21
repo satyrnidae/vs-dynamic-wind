@@ -1,3 +1,5 @@
+// Unit tests for the angle interpolation helpers in AngleMath.
+
 using System;
 using DynamicWind.Utils;
 using Xunit;
@@ -11,7 +13,7 @@ public class AngleMathTests
     [Fact]
     public void AngleDiff_WrapsTheShortWay()
     {
-        // 170 deg -> -170 deg is 20 deg counter-clockwise, not -340.
+        // The short path from 170 deg to -170 deg is 20 deg counter-clockwise, not -340 deg.
         Assert.Equal(Rad(20), AngleMath.AngleDiff(Rad(170), Rad(-170)), 9);
         Assert.Equal(Rad(-20), AngleMath.AngleDiff(Rad(-170), Rad(170)), 9);
     }
@@ -48,9 +50,9 @@ public class AngleMathTests
     {
         double from = Rad(170), to = Rad(-170);
         Assert.Equal(from, AngleMath.AngleLerp(from, to, 0.0), 12);
-        // t=1 lands on the target modulo a full turn.
+        // At t = 1, the result equals the target modulo a full turn.
         Assert.Equal(0.0, AngleMath.AngleDiff(AngleMath.AngleLerp(from, to, 1.0), to), 9);
-        // Halfway goes through 180 deg (the short way), not through 0.
+        // At t = 0.5, the path goes through 180 deg, which is the short way. It does not go through 0.
         double mid = AngleMath.AngleLerp(from, to, 0.5);
         Assert.Equal(Rad(180), mid, 9);
     }

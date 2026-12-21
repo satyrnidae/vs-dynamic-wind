@@ -1,3 +1,5 @@
+// Entity behavior that makes the sail of a sailboat trimmable and drives the sail animations.
+
 using System;
 using DynamicWind.Config;
 using DynamicWind.Patches;
@@ -11,24 +13,25 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Entities;
 
 /// <summary>
-/// Makes a sailboat's yard trimmable: the sail swings from 90deg to port, through square-astern, to 90deg
-/// to starboard, and the thrust the boat gets from the wind follows from how the wind meets the SAIL rather
-/// than merely the hull (see <c>Patches/SailboatWind</c>).
+/// Makes the yard of a sailboat trimmable. The sail swings from 90 deg to port, through square astern, to
+/// 90 deg to starboard. The thrust from the wind then depends on how the wind meets the sail, not only the
+/// hull (see <c>Patches/SailboatWind</c>).
 ///
-/// The target angle lives in <c>WatchedAttributes</c>, so it is server-authoritative, synced to every
-/// client and persisted with the boat for free. Both sides then ease their own copy toward that one
-/// target at the same configured rate, which keeps them converged without streaming the angle each tick.
+/// The target angle is in <c>WatchedAttributes</c>. It is therefore server-authoritative, synced to every
+/// client and saved with the boat, with no extra code. Both sides ease their own copy toward that one
+/// target at the same configured rate. This keeps them converged without a stream of the angle on each tick.
 ///
-/// The swing itself is driven through a real shape <c>Animation</c> (<see cref="SwingAnimCode"/>, added by
-/// <c>patches/boat-sailed-shape.json</c>), scrubbed via <c>RunningAnimation.CurrentFrame</c> - exactly the
-/// technique vanilla itself uses for the weathervane flag. The mast/yard/sail-root swing itself, and the
-/// billow effect, are hand-authored in the modelling tool (<c>tools/keyframegen/starting-point.json</c> is
-/// the checked-in export); <c>tools/keyframegen</c> only bakes the clew ropes' aim-and-stretch solve on top
-/// of that, since the authoring tool has no way to track a fixed hull anchor point through the swing.
+/// A real shape <c>Animation</c> drives the swing (<see cref="SwingAnimCode"/>, added by
+/// <c>patches/boat-sailed-animations.json</c>). The behavior scrubs it through
+/// <c>RunningAnimation.CurrentFrame</c>, as vanilla does for the weathervane flag. The swing of the sail
+/// roots and the billow effect are hand-authored in the modeling tool. The checked-in export is
+/// <c>tools/keyframegen/starting-point.json</c>. <c>tools/keyframegen</c> only bakes the aim-and-stretch
+/// solve of the clew ropes on top of that swing. The modeling tool cannot track a fixed hull anchor
+/// point through the swing.
 ///
-/// Trim works in ALL THREE sail positions - the source model includes clew ropes for the furled sail too.
-/// Trimming a furled sail produces no thrust, but that falls out for free: vanilla contributes no sail
-/// force at all at <c>sailPosition == 0</c>.
+/// Trim works in all three sail positions, because the source model also has clew ropes for the furled
+/// sail. Trim of a furled sail gives no thrust, with no extra code. Vanilla adds no sail force at
+/// <c>sailPosition == 0</c>.
 /// </summary>
 public class EntityBehaviorSailTrim : EntityBehavior
 {
@@ -37,31 +40,33 @@ public class EntityBehaviorSailTrim : EntityBehavior
     public const string Code = "dynamicwindsailtrim";
     public const string SailAngleAttr = "dynamicwind:sailAngle";
 
-    /// <summary>Shape animation code (see <c>boat-sailed-shape.json</c>) for the mast/yard/sail-root swing
-    /// plus the generated clew-rope keyframes. 180 frames (0..179), piecewise-linear in swing angle: frame
-    /// 0 = 90deg (full port), frame 89 = 0deg (dead ahead), frame 179 = -90deg (full starboard) - see
-    /// <see cref="FrameForAngle"/>.</summary>
+    /// <summary>The shape animation code for the sail root swing and the generated clew rope keyframes (see
+    /// <c>boat-sailed-animations.json</c>). It has 180 frames (0..179) and is piecewise linear in the swing
+    /// angle. Frame 0 is 90 deg (full port), frame 89 is 0 deg (dead ahead) and frame 179 is -90 deg (full
+    /// starboard). See <see cref="FrameForAngle"/>.</summary>
     public const string SwingAnimCode = "rotatesail";
 
-    /// <summary>Shape animation code (see <c>boat-sailed-shape.json</c>) for the sail-billow effect - two
-    /// endpoint keyframes (0 = flat/rest, 99 = full billow) since the billow rotations are a plain linear
-    /// function of intensity. Disjoint element set from <see cref="SwingAnimCode"/> (sail panels vs.
-    /// mast/yard/ropes), so the two animations run concurrently without conflict - same pattern vanilla
-    /// itself uses to run several animations on one entity at once.</summary>
+    /// <summary>The shape animation code for the sail billow effect (see <c>boat-sailed-animations.json</c>).
+    /// It has two endpoint keyframes, 0 (flat, rest) and 99 (full billow), because the billow rotations are
+    /// a plain linear function of the intensity. Its element set does not overlap the element set of
+    /// <see cref="SwingAnimCode"/>. The two animations therefore run at the same time with no conflict.
+    /// Vanilla uses the same pattern to run several animations on one entity.</summary>
     public const string BillowAnimCode = "billowsail";
     private const float BillowMaxFrame = 99f;
 
     private const float BillowEaseRatePerSec = 1.5f;
 
     private const float SailboatTrimStepDeg = 1.0f;
-    private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6; // selection boxes fire about once every six frames
+    // A selection box fires about once every six frames.
+    private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6;
 
-    // SelectionBox and keyboard input share this rate so trim speed feels the same regardless of input method.
-    private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 15deg/sec at 30 ticks/sec, same as the old ClewRopeRig
+    // Selection box input and keyboard input share this rate, so the trim speed is the same for both input methods.
+    private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 30 deg per second.
 
     private bool warnedMissing;
 
-    /// <summary>Server-side trim intent: -1 to port, 0 idle, +1 to starboard. Set by the input packet.</summary>
+    /// <summary>The trim intent on the server: -1 to port, 0 idle, +1 to starboard. <c>SailboatWind.HandleCtrlTrim</c>
+    /// sets it.</summary>
     private sbyte trimIntent;
 
     #endregion
@@ -72,21 +77,22 @@ public class EntityBehaviorSailTrim : EntityBehavior
 
     public override string PropertyName() => Code;
 
-    /// <summary>Eased sail angle in degrees, + = trimmed to starboard. What the thrust model reads.</summary>
+    /// <summary>The eased sail angle in degrees. + is trimmed to starboard. The thrust model reads this
+    /// value.</summary>
     public float CurrentAngleDeg { get; private set; }
 
-    /// <summary>Eased 0..1 billow intensity - how full the sail looks. Computed independently on both
-    /// sides from the same deterministic wind field + <see cref="CurrentAngleDeg"/>, same as the rest of
-    /// this mod's client/server split, so no extra network traffic is needed for it.</summary>
+    /// <summary>The eased billow intensity in 0..1, which is how full the sail looks. Both sides compute it
+    /// independently from the same deterministic wind field and <see cref="CurrentAngleDeg"/>, as in the rest
+    /// of the client and server split of this mod. It therefore needs no extra network traffic.</summary>
     public float BillowIntensity { get; private set; }
 
-    /// <summary>The sail-thrust model's state for this boat, refreshed once per <see cref="OnGameTick"/> -
-    /// <see cref="UpdateBillow"/> reads it, and so does the <c>.dwind sailgraph</c> HUD when open, rather
-    /// than each independently re-running <c>SailboatWind.Evaluate</c>'s full <c>GetWindSpeedAt</c> call
-    /// (the whole <c>OnGetWindSpeed</c> hook chain - front excess, orographic, occlusion - not a cheap
-    /// read) on their own schedule. Default/invalid until the first gated tick below runs. Its
-    /// <c>WindMult</c>/<c>TrimMult</c> fields are <c>SailboatWind</c>'s own names for what CLAUDE.md calls
-    /// "windBoost"/"angleBoost" - same two terms, named per-file.</summary>
+    /// <summary>The state of the sail thrust model for this boat. <see cref="OnGameTick"/> refreshes it once
+    /// per tick. <see cref="UpdateBillow"/> reads it, and so does the <c>.dwind sailgraph</c> HUD while open.
+    /// They do not each run the full <c>GetWindSpeedAt</c> call of <c>SailboatWind.Evaluate</c> on their own
+    /// schedule. That call runs the whole <c>OnGetWindSpeed</c> hook chain (front excess, orographic,
+    /// occlusion), so it is not a cheap read. The value is a default until the first gated tick below runs.
+    /// Its <c>WindMult</c> and <c>TrimMult</c> fields are the names in <c>SailboatWind</c> for the terms that
+    /// CLAUDE.md calls "windBoost" and "angleBoost".</summary>
     internal SailboatWind.SailState LastState { get; private set; }
 
     public float TargetAngleDeg
@@ -95,7 +101,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
         private set => entity.WatchedAttributes.SetFloat(SailAngleAttr, value);
     }
 
-    // Exposed for `/dwind sail`, which needs to see each link of the chain to localise a fault.
+    // Public for `/dwind sail`, which must see each link of the chain to find a fault.
     public sbyte TrimIntent => trimIntent;
     public bool SwingAnimationActive =>
         entity.AnimManager?.Animator != null && entity.AnimManager.IsAnimationActive(SwingAnimCode);
@@ -109,21 +115,21 @@ public class EntityBehaviorSailTrim : EntityBehavior
     public override void Initialize(EntityProperties properties, JsonObject attributes)
     {
         base.Initialize(properties, attributes);
-        // Start already trimmed rather than swinging up from square on every load/chunk-reload.
+        // Start at the trimmed angle. Do not swing up from square on every load or chunk reload.
         CurrentAngleDeg = TargetAngleDeg;
         entity.WatchedAttributes.RegisterModifiedListener("sailPosition", OnSailPositionChanged);
     }
 
-    // EntityBoat.OnTesselation clones the shape and prunes the two inactive sail branches
-    // (RemoveElementByName) itself, entirely outside the engine's `shapeIsCloned` out-param that
-    // Entity.OnTesselation uses to decide whether to rebuild the animator fresh (AnimationManager.
-    // LoadAnimator) or reuse a cached one (AnimationCache.LoadAnimatorCached, keyed only by
-    // `entity.Code + shape base path` - NOT by sailPosition). Since EntityBoat's own clone never flips
-    // that flag, every re-tessellation after the FIRST ever hits the cache and reuses whichever sail
-    // branch's RootPoses/RootElems got cached first - elements unique to any other branch (our
-    // per-branch clew ropes, billow's panel elements) then never receive a pose at all and render at raw
-    // rest geometry. Force-clearing the cache on every sailPosition change makes the next tessellation
-    // take the LoadAnimator (non-cached, correct) path instead.
+    // EntityBoat.OnTesselation clones the shape and removes the two inactive sail branches
+    // (RemoveElementByName) itself. It does this outside the `shapeIsCloned` out parameter of the engine.
+    // Entity.OnTesselation uses that parameter to decide between a new animator
+    // (AnimationManager.LoadAnimator) and a cached one (AnimationCache.LoadAnimatorCached). The cache key is
+    // only `entity.Code + shape base path`, not sailPosition. The clone of EntityBoat never sets that flag.
+    // Every tessellation after the first therefore hits the cache and reuses the RootPoses and RootElems of
+    // the first cached sail branch. Elements that exist only in another branch (the clew ropes of each
+    // branch, the panel elements of the billow) then get no pose and render at raw rest geometry. A forced
+    // clear of the cache on each sailPosition change makes the next tessellation use the correct, uncached
+    // LoadAnimator path.
 
     private void OnSailPositionChanged()
     {
@@ -167,16 +173,18 @@ public class EntityBehaviorSailTrim : EntityBehavior
     #region Sail Billow
 
     /// <summary>
-    /// Target for <see cref="UpdateBillow"/>: a direct readout of <see cref="SailboatWind.SailState.CombinedMult"/>
-    /// (both terms), so wind speed still matters - a becalmed but well-trimmed sail is a real, distinct
-    /// situation from a filled one, unlike the old <c>lift * SpeedFactor(windSpeed)</c> calc. 0%
-    /// <c>CombinedMult</c> or below shows no billow; <c>BillowMaxMult</c> (45%, 5 points below the model's
-    /// realistic ~50% ceiling so a maxed-out sail still visibly reads as "fully filled") shows a fully
-    /// filled sail. Mapped through <c>sqrt</c> rather than linearly, since most of a modestly-trimmed
-    /// sail's usable range sits in the bottom third of [0, 45%] - a linear map made those low-mult sails
-    /// look almost imperceptibly different from luffing; <c>sqrt</c> front-loads visible growth into that
-    /// low range and tapers off near the max. Zero whenever furled (vanilla contributes no sail force at
-    /// <c>sailPosition == 0</c> either) or the legacy heading model is active (no per-angle mult to read).
+    /// Returns the target for <see cref="UpdateBillow"/>. It is a direct readout of
+    /// <see cref="SailboatWind.SailState.CombinedMult"/> (both terms), so the wind speed still matters. A
+    /// becalmed but well-trimmed sail is a different case from a filled sail. The old
+    /// <c>lift * SpeedFactor(windSpeed)</c> calculation did not show that.
+    /// - A <c>CombinedMult</c> of 0% or less shows no billow.
+    /// - <c>BillowMaxMult</c> (45%) shows a fully filled sail. It is 5 points below the realistic ceiling of
+    ///   about 50%, so a maxed-out sail clearly reads as full.
+    /// The map goes through <c>sqrt</c> and is not linear. Most of the useful range of a modestly trimmed sail
+    /// is in the bottom third of [0, 45%]. A linear map made those sails look almost the same as a luffing
+    /// sail. <c>sqrt</c> puts the visible growth into that low range and tapers near the maximum. The value
+    /// is zero when the sail is furled, because vanilla adds no sail force at <c>sailPosition == 0</c>. It is
+    /// also zero when the legacy heading model is active, because no angle mult exists to read.
     /// </summary>
     private const float BillowMaxMult = 0.45f;
 
@@ -199,47 +207,39 @@ public class EntityBehaviorSailTrim : EntityBehavior
 
     #region Animation Pose Scrubbing
 
-    /// <summary>Flips which physical side <see cref="CurrentAngleDeg"/>'s sign swings the sail toward.
-    /// <c>CurrentAngleDeg</c> is defined as "+ = trimmed to starboard" by <see cref="SailboatWind"/>'s own
-    /// convention; the source model's swing animation defines frame 0 as full port (+90deg) and frame 179
-    /// as full starboard (-90deg) - i.e. the model's own angle parameter runs the OPPOSITE sign from
-    /// <c>CurrentAngleDeg</c>. Flip this if the sail is ever found visually swinging to the wrong side
-    /// in-game.</summary>
-    private const bool MirrorTrimDirection = true;
-
-    /// <summary>Maps <see cref="CurrentAngleDeg"/> (-90 port .. +90 starboard) to a frame on
-    /// <see cref="SwingAnimCode"/>, the exact inverse of that animation's own three authored keyframes
-    /// (frame 0 = +90, frame 89 = 0, frame 179 = -90) - see <c>tools/keyframegen/Program.cs</c>'s
-    /// <c>AngleForFrame</c>, which this must stay the algebraic inverse of.</summary>
+    /// <summary>Maps <see cref="CurrentAngleDeg"/> (-90 port to +90 starboard) to a frame of
+    /// <see cref="SwingAnimCode"/>. It is the exact inverse of the three authored keyframes of that animation
+    /// (frame 0 = +90, frame 89 = 0, frame 179 = -90). It must stay the algebraic inverse of
+    /// <c>AngleForFrame</c> in <c>tools/keyframegen/Program.cs</c>.</summary>
     private static float FrameForAngle(float angleDeg)
     {
-        float modelAngle = MirrorTrimDirection ? -angleDeg : angleDeg;
+        // CurrentAngleDeg uses "+ = starboard" (the SailboatWind convention). The swing animation of the model
+        // uses the opposite sign. Frame 0 is full port (+90 deg), and frame 179 is full starboard (-90 deg).
+        float modelAngle = -angleDeg;
         return modelAngle >= 0f
             ? (90f - modelAngle) * (89f / 90f)
             : 89f - modelAngle;
     }
 
     /// <summary>
-    /// Scrubs the baked swing animation to the current angle. Safe to call every tick on both sides -
-    /// scrubbing <c>CurrentFrame</c> has no ordering dependency on the animator's own per-frame blend,
-    /// unlike a live pose write, so it doesn't matter whether this runs before or after that frame's blend,
-    /// only before the next one.
+    /// Scrubs the baked swing animation to the current angle. A call on every tick on both sides is safe. A
+    /// scrub of <c>CurrentFrame</c> does not depend on the order of the per-frame blend of the animator,
+    /// unlike a live pose write. It only has to happen before the next blend.
     /// </summary>
     private void Pose()
     {
-        // AnimationManager.GetAnimationState/StartAnimation/IsAnimationActive dereference Animator with no
-        // null check of their own, and Animator stays null until the entity's first tessellation - an
-        // early OnGameTick (right after spawn/chunk load) would otherwise crash here.
+        // AnimationManager.GetAnimationState, StartAnimation and IsAnimationActive dereference Animator with no
+        // null check. Animator stays null until the first tessellation of the entity. An early OnGameTick,
+        // right after a spawn or chunk load, would therefore crash here.
         IAnimationManager? animManager = entity.AnimManager;
         if (animManager?.Animator == null) return;
 
-        // GetAnimationState looks up the animator's static table of every animation the SHAPE defines, so
-        // it returns non-null forever once the animator exists - regardless of whether this animation is
-        // actually active. Checking that for "already started" (as an earlier version of this did) means
-        // StartAnimation only ever fires once, on the very first tick, and never again if the animation
-        // is ever deactivated (e.g. a re-tessellation rebuilds the animator with fresh, inactive
-        // RunningAnimation objects). IsAnimationActive checks the real active-state flag instead - this is
-        // the exact pattern vanilla's own EntityBoat.OnRenderFrame uses to keep the weathervane running.
+        // GetAnimationState reads the static table of every animation that the shape defines. It therefore
+        // returns non-null permanently once the animator exists, also if this animation is not active. An
+        // earlier version used that check for "already started". StartAnimation then fired only on the first
+        // tick and never again after a deactivation. A tessellation, for example, builds the animator again
+        // with new, inactive RunningAnimation objects. IsAnimationActive checks the real active flag. Vanilla
+        // EntityBoat.OnRenderFrame uses the same pattern to keep the weathervane animation running.
         if (!animManager.IsAnimationActive(SwingAnimCode))
         {
             animManager.StartAnimation(SwingAnimCode);
@@ -262,8 +262,8 @@ public class EntityBehaviorSailTrim : EntityBehavior
         state.BlendedWeight = 1f;
         state.EasingFactor = 1f;
 
-        // Billow runs as a second, independent animation on a disjoint element set (sail panels, not
-        // mast/yard/ropes) - no mirroring needed, it's a plain 0..1 intensity, not a signed swing angle.
+        // The billow runs as a second, independent animation on a separate element set. It needs no mirror,
+        // because it is a plain intensity in 0..1 and not a signed swing angle.
         if (!animManager.IsAnimationActive(BillowAnimCode))
         {
             animManager.StartAnimation(BillowAnimCode);
@@ -282,10 +282,10 @@ public class EntityBehaviorSailTrim : EntityBehavior
     #region Trim Intent Input
 
     /// <summary>
-    /// Writes the synced target, skipping no-op writes. <c>SyncedTreeAttribute.SetFloat</c> calls
-    /// <c>MarkPathDirty</c> on every call, so assigning unconditionally each tick would re-broadcast the
-    /// angle and re-fire modified listeners even while the sail sits pinned against its +/-limit stop with
-    /// the key still held.
+    /// Writes the synced target and skips writes that change nothing. <c>SyncedTreeAttribute.SetFloat</c>
+    /// calls <c>MarkPathDirty</c> on every call. An unconditional write on each tick would broadcast the angle
+    /// again and fire the modified listeners again, also while the sail sits against its +/- limit with the
+    /// key still held.
     /// </summary>
     private void SetTarget(float value)
     {
@@ -294,16 +294,16 @@ public class EntityBehaviorSailTrim : EntityBehavior
     }
 
     /// <summary>
-    /// Server-side: set the held trim direction for this boat, from <c>SailboatWind.HandleCtrlTrim</c>
-    /// (Ctrl+A/D repurposing the tiller's own turn keys - the only input path now, after the earlier
-    /// bracket-key hotkeys/packet were removed once this was confirmed working).
+    /// Sets the held trim direction for this boat on the server. <c>SailboatWind.HandleCtrlTrim</c> calls it
+    /// for Ctrl+A/D on the turn keys of the tiller. This is the only keyboard input path. The earlier
+    /// bracket-key hotkeys and packet were removed after this path worked.
     /// </summary>
     public void SetTrimIntent(sbyte dir) => trimIntent = (sbyte)Math.Sign(dir);
 
-    /// <summary>Server-side: nudge the sail by one configured step, as the clew-knot boxes do. Uses the
-    /// selection-box step (not the keyboard's per-tick <see cref="SailboatTrimStepDeg"/>) since
-    /// <see cref="OnInteract"/> only fires once every few ticks, not every tick - sized so, combined
-    /// with <see cref="Ease"/>'s constant-rate catch-up, both input methods converge on the same
+    /// <summary>Moves the sail by one selection-box step on the server, for a click on a sheet handle box.
+    /// It uses <c>SailboatSelectionBoxTrimStepDeg</c> and not the keyboard step
+    /// <see cref="SailboatTrimStepDeg"/>, because <see cref="OnInteract"/> fires only once every few ticks.
+    /// With the constant-rate catch-up of <see cref="Ease"/>, both input methods then give the same
     /// effective trim speed.</summary>
     public void StepTrim(int dir)
     {
@@ -323,7 +323,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
         int dir = SheetDirection(byEntity);
         if (dir == 0) return;
 
-        // Mutate server-side only; the WatchedAttribute syncs the result back to every client.
+        // Change the target on the server only. The WatchedAttribute syncs the result to every client.
         if (entity.World.Side == EnumAppSide.Server) StepTrim(dir);
         handled = EnumHandling.PreventSubsequent;
     }
@@ -354,14 +354,14 @@ public class EntityBehaviorSailTrim : EntityBehavior
         MouseButton = EnumMouseButton.Right,
     };
 
-    /// <summary>-1 if the player is looking at the port sheet's knot, +1 for starboard, 0 for neither.</summary>
+    /// <summary>Returns -1 if the player looks at the port sheet handle, +1 for starboard and 0 for neither.</summary>
     private int SheetDirection(EntityAgent byEntity)
     {
         EntityBehaviorSelectionBoxes? boxes = entity.GetBehavior<EntityBehaviorSelectionBoxes>();
         EntitySelection? es = (byEntity as EntityPlayer)?.EntitySelection;
         if (boxes == null || es == null) return 0;
-        // IsAPCode is safe for these two specifically: it skips selection box index 0, and the mod's
-        // entity patch APPENDS both codes to the vanilla list, so neither can ever land there.
+        // IsAPCode is safe for these two codes. It skips selection box index 0, and the entity patch of the mod
+        // appends both codes to the vanilla list, so neither code can be at index 0.
         if (boxes.IsAPCode(es, SheetLAP)) return -1;
         if (boxes.IsAPCode(es, SheetRAP)) return 1;
         return 0;

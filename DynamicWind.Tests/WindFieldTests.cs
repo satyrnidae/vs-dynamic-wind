@@ -1,3 +1,5 @@
+// Unit tests for WindField: jetstream direction, cell circulation and pressure.
+
 using System;
 using DynamicWind.PressureSystem;
 using DynamicWind.WindSystem;
@@ -24,7 +26,7 @@ public class WindFieldTests
         return f;
     }
 
-    /// <summary>Field with the meander and seasonal tilt off: calm jetstream is exactly +X.</summary>
+    /// <summary>Makes a field with no meander and no seasonal tilt. The calm jetstream is then exactly +X.</summary>
     private static WindField Flat(params PressureCell[] cells)
     {
         var f = new WindField { MeanderAmplitude = 0, JetNoiseAmplitude = 0, SeasonalBiasZ = 0, AnchorHours = 0 };
@@ -34,7 +36,7 @@ public class WindFieldTests
 
     private static long Bits(double d) => BitConverter.DoubleToInt64Bits(d);
 
-    // Checks determinism inside one process only. It cannot detect differences between machines or runtimes.
+    // This test checks determinism in one process only. It cannot find differences between machines or runtimes.
     [Fact]
     public void WindAt_IsBitIdenticalAcrossInstancesAndRepeatedCallsInOneProcess()
     {
@@ -75,11 +77,11 @@ public class WindFieldTests
         var f = new WindField { SeasonalBiasZ = 0 };
         var w = f.WindAt(1234, -5678, 42);
         Assert.Equal(f.BaseStrength, w.Length(), 9);
-        Assert.True(w.X > 0); // meander amplitude 0.9 rad < 90 deg, so still eastward
+        Assert.True(w.X > 0); // The meander amplitude is 0.9 rad, less than 90 deg, so the wind stays eastward.
     }
 
-    // Convention (CLAUDE.md): +X east, +Z south, counter-clockwise tangent on the map is (rz, -rx).
-    // East of a cell, radial = (1, 0), so the CCW tangent is (0, -1): north.
+    // The convention in CLAUDE.md is +X east and +Z south. The counter-clockwise (CCW) tangent on the map is (rz, -rx).
+    // East of a cell, the radial vector is (1, 0). The CCW tangent is then (0, -1), which is north.
     private static PressureCell At(double x, double z, float strength) =>
         new() { X = x, Z = z, Strength = strength, Radius = 5000f, RadiusMinor = 5000f, StormLikelihood = 1f };
 
@@ -88,7 +90,7 @@ public class WindFieldTests
     {
         WindField f = Flat(At(0, 0, 1.0f));
         var w = f.WindAt(3000, 0, 0);
-        double tangential = w.X * 0 + w.Y * -1; // dot with CCW tangent (0, -1)
+        double tangential = w.X * 0 + w.Y * -1; // The dot product with the CCW tangent (0, -1).
         Assert.True(tangential > 0, $"wind {w.X:F3},{w.Y:F3}");
     }
 
@@ -104,7 +106,8 @@ public class WindFieldTests
     [Fact]
     public void LowAndHigh_TangentialComponentsMirror()
     {
-        // Same geometry, opposite sign: the tangential component flips. Only that component is checked.
+        // The geometry is the same and the sign is opposite, so the tangential component flips. The test
+        // checks only that component.
         var low = Flat(At(0, 0, 1.0f)).WindAt(3000, 0, 0);
         var high = Flat(At(0, 0, -1.0f)).WindAt(3000, 0, 0);
         Assert.True(low.Y < 0 && high.Y > 0);
@@ -113,7 +116,7 @@ public class WindFieldTests
     [Fact]
     public void LowCirculation_WestOfCentreBlowsSouth()
     {
-        // Radial (-1, 0) -> CCW tangent (0, +1): south.
+        // The radial vector (-1, 0) gives the CCW tangent (0, +1), which is south.
         var w = Flat(At(0, 0, 1.0f)).WindAt(-3000, 0, 0);
         Assert.True(w.Y > 0, $"wind {w.X:F3},{w.Y:F3}");
     }
@@ -124,7 +127,7 @@ public class WindFieldTests
         const double dt = 5.0;
         var moving = At(1000, 500, 1.0f);
         moving.VelX = 100; moving.VelZ = -40;
-        var fieldA = Flat(moving); // anchor 0
+        var fieldA = Flat(moving); // The anchor time is 0.
         var still = At(1000 + 100 * dt, 500 - 40 * dt, 1.0f);
         var fieldB = Flat(still);
 
@@ -163,23 +166,25 @@ public class WindFieldTests
     [Fact]
     public void PolewardZSign_FollowsTheLatitudeSlope()
     {
-        // Triangle wave: equator at z=0, pole (|lat| = 1) at z=1000, back to equator at 2000, and so on.
+        // The latitude is a triangle wave. The equator is at z = 0, and the pole (|lat| = 1) is at z = 1000.
+        // The equator is at z = 2000 again.
         static double Lat(double z)
         {
             double m = ((z % 2000) + 2000) % 2000;
             return m <= 1000 ? m / 1000.0 : (2000 - m) / 1000.0;
         }
         var f = new WindField { MapCenterZ = 1000, LatitudeFunc = Lat };
-        Assert.Equal(1.0, f.PolewardZSign(300));   // |lat| rising with +Z
-        Assert.Equal(-1.0, f.PolewardZSign(1500)); // |lat| falling with +Z
-        Assert.Equal(-1.0, f.PolewardZSign(-300)); // mirrored side of the equator
-        Assert.Equal(1.0, f.PolewardZSign(2300));  // next period flips again
+        Assert.Equal(1.0, f.PolewardZSign(300));   // |lat| increases with +Z.
+        Assert.Equal(-1.0, f.PolewardZSign(1500)); // |lat| decreases with +Z.
+        Assert.Equal(-1.0, f.PolewardZSign(-300)); // This is the mirrored side of the equator.
+        Assert.Equal(1.0, f.PolewardZSign(2300));  // The next period flips the sign again.
     }
 
     [Fact]
     public void PolewardZSign_LatitudeFuncOverridesMapCentre()
     {
-        // z = 100 is north of MapCenterZ (fallback says -1) but latitude rises there (+1).
+        // z = 100 is north of MapCenterZ, so the fallback gives -1. The latitude increases there, so the real
+        // value is +1.
         var f = new WindField { MapCenterZ = 1000, LatitudeFunc = z => z / 10000.0 };
         Assert.Equal(1.0, f.PolewardZSign(100));
     }
