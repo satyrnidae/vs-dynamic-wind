@@ -57,7 +57,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
     private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6; // selection boxes fire about once every six frames
 
     // SelectionBox and keyboard input share this rate so trim speed feels the same regardless of input method.
-    private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 15deg/sec at 30 ticks/sec, same as the old ClewRopeRig
+    private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 30deg/sec
 
     private bool warnedMissing;
 
@@ -199,21 +199,15 @@ public class EntityBehaviorSailTrim : EntityBehavior
 
     #region Animation Pose Scrubbing
 
-    /// <summary>Flips which physical side <see cref="CurrentAngleDeg"/>'s sign swings the sail toward.
-    /// <c>CurrentAngleDeg</c> is defined as "+ = trimmed to starboard" by <see cref="SailboatWind"/>'s own
-    /// convention; the source model's swing animation defines frame 0 as full port (+90deg) and frame 179
-    /// as full starboard (-90deg) - i.e. the model's own angle parameter runs the OPPOSITE sign from
-    /// <c>CurrentAngleDeg</c>. Flip this if the sail is ever found visually swinging to the wrong side
-    /// in-game.</summary>
-    private const bool MirrorTrimDirection = true;
-
     /// <summary>Maps <see cref="CurrentAngleDeg"/> (-90 port .. +90 starboard) to a frame on
     /// <see cref="SwingAnimCode"/>, the exact inverse of that animation's own three authored keyframes
     /// (frame 0 = +90, frame 89 = 0, frame 179 = -90) - see <c>tools/keyframegen/Program.cs</c>'s
     /// <c>AngleForFrame</c>, which this must stay the algebraic inverse of.</summary>
     private static float FrameForAngle(float angleDeg)
     {
-        float modelAngle = MirrorTrimDirection ? -angleDeg : angleDeg;
+        // CurrentAngleDeg is "+ = starboard" (SailboatWind convention). The model's swing animation runs the
+        // opposite sign: frame 0 is full port (+90deg) and frame 179 is full starboard (-90deg).
+        float modelAngle = -angleDeg;
         return modelAngle >= 0f
             ? (90f - modelAngle) * (89f / 90f)
             : 89f - modelAngle;

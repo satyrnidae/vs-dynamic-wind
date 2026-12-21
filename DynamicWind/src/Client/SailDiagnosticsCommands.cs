@@ -12,12 +12,12 @@ namespace DynamicWind.Client;
 /// <summary>Client-side sail trim diagnostics (<c>.dwind sail</c>, <c>.dwind sailgraph</c>). Trim input
 /// itself is <c>SailboatWind.HandleCtrlTrim</c> (Ctrl+A/D repurposing the tiller's own turn keys) - not
 /// handled here.</summary>
-internal sealed class SailTrimInput
+internal sealed class SailDiagnosticsCommands
 {
     private readonly ICoreClientAPI capi;
     private GuiDialogSailGraph? sailGraph;
 
-    public SailTrimInput(ICoreClientAPI capi)
+    public SailDiagnosticsCommands(ICoreClientAPI capi)
     {
         this.capi = capi;
     }
@@ -55,20 +55,20 @@ internal sealed class SailTrimInput
         var sb = new StringBuilder();
         DynamicWindConfig? cfg = DynamicWindRuntime.ClientConfig;
         sb.AppendLine(cfg == null
-            ? "client config: NOT SYNCED yet"
-            : $"client config: enabled={cfg.SailboatEnabled}, trim={cfg.SailboatSailAngleEnabled}");
+            ? Lang.Get("dynamicwind:command-sail-client-config-missing")
+            : Lang.Get("dynamicwind:command-sail-client-config", cfg.SailboatEnabled, cfg.SailboatSailAngleEnabled));
 
         Entity? boat = (capi.World?.Player?.Entity?.MountedOn as IMountableSeat)?.Entity;
         var trim = boat?.GetBehavior<EntityBehaviorSailTrim>();
         if (trim == null)
         {
-            sb.Append("behaviour on client: NOT ATTACHED - the entity patch did not apply client-side.");
+            sb.Append(Lang.Get("dynamicwind:command-sail-client-behavior-missing"));
             return TextCommandResult.Success(sb.ToString());
         }
 
-        sb.AppendLine($"behaviour: attached. sailPosition={boat!.WatchedAttributes.GetInt("sailPosition")}, "
-                      + $"target={trim.TargetAngleDeg:0.0}deg, current={trim.CurrentAngleDeg:0.0}deg");
-        sb.Append($"swing animation '{EntityBehaviorSailTrim.SwingAnimCode}' active: {trim.SwingAnimationActive}");
+        sb.AppendLine(Lang.Get("dynamicwind:command-sail-client-behavior-state", boat!.WatchedAttributes.GetInt("sailPosition"),
+            trim.TargetAngleDeg.ToString("0.0"), trim.CurrentAngleDeg.ToString("0.0")));
+        sb.Append(Lang.Get("dynamicwind:command-sail-client-swing", EntityBehaviorSailTrim.SwingAnimCode, trim.SwingAnimationActive));
         return TextCommandResult.Success(sb.ToString());
     }
 }

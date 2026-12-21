@@ -14,8 +14,8 @@ using Vintagestory.API.Util;
 namespace DynamicWind.WindSystem;
 
 /// <summary>
-/// Server-authoritative pressure-system simulation. Spawns low/high cells to the west of players,
-/// advects them west-to-east on the jetstream, expires old ones, and persists the set across saves.
+/// Server-authoritative pressure-system simulation. Spawns low/high cells far upwind of a random player,
+/// advects them on the local wind, expires old ones, and persists the set across saves.
 /// Writes directly into the shared <see cref="WindField"/> the hook reads.
 ///
 /// Runs on its own dedicated thread (see <see cref="Start"/>/<see cref="Stop"/>) rather than the main
@@ -35,15 +35,13 @@ public class WindFieldSimulation
 
     #region Dispersal / Bernoulli / strength constants
 
-    // Dispersal: radius growth + strength decay per game-hour at DispersalRate = 1. Decay was slowed
-    // (0.15 -> 0.05) alongside the larger CellRadius/SpawnDistanceBlocks scale-up: at the old rate a
-    // cell's natural decay-driven lifespan (~50-90h at default DispersalRate) fell well short of the
-    // ~95-190h it now takes to advect in from the farther spawn distance, so systems faded out long
-    // before ever reaching a player - leaving the jetstream's own circulation/direction effectively
-    // unopposed. At 0.05 the decay-driven lifespan (~150-280h) comfortably covers that travel time.
-    private const double DispersalSpreadPerHour = 120.0; // blocks/hour radius growth
-    private const double DispersalDecayPerHour = 0.05;   // strength e-folding rate
-    private const double BernoulliPerHour = 0.5;         // strength push per (speed-1) per hour at strength 1
+    // Dispersal: radius growth and strength decay per game-hour. A cell spawns at strength 0.4-2.6 and
+    // expires below MinStrength, so the decay rate gives a natural lifespan of about 150-280 h. That
+    // covers the 95-190 h that a cell needs to advect in from SpawnDistanceBlocks. A faster decay makes
+    // systems fade before they reach a player.
+    private const double DispersalSpreadPerHour = 36.0;  // blocks/hour radius growth
+    private const double DispersalDecayPerHour = 0.015;  // strength e-folding rate
+    private const double BernoulliPerHour = 0.15;        // strength push per (speed-1) per hour at strength 1
     private const double MaxStrength = 3.0;
     private const double MinStrength = 0.04;             // below this a cell has dispersed away
     private const double MaxRadius = 80000.0;
@@ -56,8 +54,6 @@ public class WindFieldSimulation
     private const float CellRadiusMax = 30000f;
     private const float WeatherPressureCoupling = 0.3f;
     private const float AdvectionSpeed = 400f;
-    private const float DispersalRate = 0.3f;
-    private const float BernoulliStrength = 0.3f;
 
     #endregion
 
@@ -81,6 +77,21 @@ public class WindFieldSimulation
     private const double MinorDispersalFactor = 0.4;  // minor-axis growth rate as a fraction of major's
     private const double SpawnMinorRatioMin = 0.75;   // minor/major ratio at spawn: 85% +/- 10%
     private const double SpawnMinorRatioMax = 0.95;
+
+    // Spawn ranges, each [min, max). The lifetime is a hard cap past the decay-driven lifespan (see
+    // DispersalDecayPerHour), so decay ends most cells. Highs spawn as strong as lows: a weak high decays
+    // below the marker/front threshold before it reaches the populated area. A 0.4-2.6 strength range
+    // gives a 6.5x spread against MaxStrength, so weak and intense systems feel different.
+    private const double SpawnAdvectSpeedMin = 300.0;    // blocks/hour, scaled by BaseStrength
+    private const double SpawnAdvectSpeedMax = 600.0;
+    private const double SpawnAdvectMinBaseStrength = 0.2;
+    private const double LowLifetimeHoursMin = 100.0;
+    private const double LowLifetimeHoursMax = 200.0;
+    private const double HighLifetimeHoursMin = 150.0;
+    private const double HighLifetimeHoursMax = 300.0;
+    private const double SpawnStrengthMin = 0.4;         // |strength|; highs take the negative
+    private const double SpawnStrengthMax = 2.6;
+
     private const double OrientationEaseRate = 0.4;   // per-hour exponential approach to the velocity bearing
     private const double MinSpeedForOrientation = 10.0; // below this (blocks/hour), freeze orientation
 
@@ -139,12 +150,6 @@ public class WindFieldSimulation
 
     #region Spawn placement constants
 
-    // Pressure systems are scattered across a wide region centred on (and leaning west of) the
-    // population centre, so several systems span the visible map at once instead of a few tiny cells
-    // clustered far to the west. Spawn-time radius is sampled directly from [CellRadiusMin, CellRadiusMax]
-    // rather than from a fixed scale reference, so it stays correct under user retuning instead of
-    // drifting relative to a hardcoded constant.
-
     // Spawn placement: a new front starts far out from a random player - like a real system approaching
     // from a distance - generally upwind so it drifts back through the player's area, scattered across a
     // spread of bearings rather than pinned to the exact upwind line. Distance is capped by the cell's own
@@ -157,10 +162,8 @@ public class WindFieldSimulation
     private const double SpawnPlayerAvoidRadius = 6000.0;    // never spawn this close to ANY online player
     private const double SpawnPlayerAvoidPush = 1500.0;      // extra clearance pushed past the avoid radius
 
-    // NOTE: terrain-thermal seeding (mobile cells spawned from water/terrain hotspots) and the
-    // heat-wave/cold-wave events built on the same siting path were both REMOVED - every mobile cell now
-    // comes from the jetstream spawner alone. TerrainThermal no longer feeds pressure at all: it is a
-    // TEMPERATURE field driving the sea breeze directly (WindField.SeaBreezeStrength).
+    // Every mobile cell comes from the jetstream spawner below. TerrainThermal spawns nothing: it is a
+    // TEMPERATURE field that drives the sea breeze in WindField.WindAt.
 
     #endregion
 
@@ -194,12 +197,14 @@ public class WindFieldSimulation
     }
 
     // Nobody online (e.g. between CapturePlayerSnapshot's first call and a player actually joining, or a
-    // dedicated server sitting empty) means nothing to spawn near or despawn against - spawn/seed/despawn
+    // dedicated server sitting empty) means nothing to spawn near or despawn against - spawn/despawn
     // all abort up front rather than falling through to per-cell/per-attempt checks that always fail anyway.
     private bool HasPlayers => playerSnapshot.Length > 0;
 
     private Thread? simThread;
     private volatile bool running;
+    // Set by Stop, so the loop wakes at once instead of finishing its sleep interval.
+    private readonly ManualResetEventSlim stopSignal = new(false);
 
     public WindFieldSimulation(ICoreServerAPI sapi, WindField field, DynamicWindConfig config)
     {
@@ -232,6 +237,7 @@ public class WindFieldSimulation
     {
         if (simThread != null) return;
         running = true;
+        stopSignal.Reset();
         simThread = TyronThreadPool.CreateDedicatedThread(SimLoop, "dynamicwind-sim");
         simThread.Start();
     }
@@ -239,6 +245,7 @@ public class WindFieldSimulation
     public void Stop()
     {
         running = false;
+        stopSignal.Set();
         simThread?.Join(SimIntervalMs * 2);
         simThread = null;
     }
@@ -268,7 +275,7 @@ public class WindFieldSimulation
                 else if (failures % RepeatedFailureLogInterval == 0)
                     sapi.Logger.Error("[dynamicwind] Sim tick still failing ({0} ticks in a row): {1}", failures, e.Message);
             }
-            Thread.Sleep(SimIntervalMs);
+            stopSignal.Wait(SimIntervalMs);
         }
     }
 
@@ -348,9 +355,6 @@ public class WindFieldSimulation
 
     #region Seasonal bias / cloud drift
 
-    // Centre of the "Summer" season band from GameCalendar.GetSeason: (0.4685 + 0.726) / 2.
-    private const double SummerPeakRel = 0.59725;
-
     /// <summary>
     /// Recompute the global seasonal N/S jetstream bias from the season + hemisphere at a reference
     /// position: +1 (poleward) at peak summer, -1 (equatorward) at peak winter, with the hemisphere
@@ -368,7 +372,7 @@ public class WindFieldSimulation
                 var refPos = new BlockPos(sapi.WorldManager.MapSizeX / 2, sapi.World.SeaLevel, sapi.WorldManager.MapSizeZ / 2, 0);
                 float seasonRel = sapi.World.Calendar.GetSeasonRel(refPos);
                 EnumHemisphere hemi = sapi.World.Calendar.GetHemisphere(refPos);
-                double summerness = Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel)); // +1 midsummer, -1 midwinter
+                double summerness = TerrainSystem.TerrainThermal.SummerWarmth(seasonRel); // +1 midsummer, -1 midwinter
                 double polewardZdir = hemi == EnumHemisphere.South ? 1.0 : -1.0;            // N pole = -Z, S pole = +Z
                 bias = polewardZdir * summerness;
             }
@@ -456,13 +460,13 @@ public class WindFieldSimulation
             for (int i = 0; i < n; i++)
             {
                 PressureCell c = field.Cells[i];
-                double ex = c.X + c.VelX * elapsed;
-                double ez = c.Z + c.VelZ * elapsed;
+                double ex = c.XAt(elapsed);
+                double ez = c.ZAt(elapsed);
                 newX[i] = ex;
                 newZ[i] = ez;
 
-                // BernoulliStrength is a fixed positive constant, so the background wind is always sampled
-                // (needed for both advection and the Bernoulli speed/pressure coupling below).
+                // The background wind is always sampled. Both advection and the Bernoulli coupling below
+                // use it.
                 Vec2d w = field.WindAt(ex, ez, now, i); // background only (excludes this cell)
                 speed[i] = w.Length();
                 if (advectWithWind)
@@ -502,19 +506,19 @@ public class WindFieldSimulation
         }
     }
 
-    /// <summary>Radius/strength dispersal - see DispersalRate/DispersalSpreadPerHour/DispersalDecayPerHour.</summary>
+    /// <summary>Radius/strength dispersal - see DispersalSpreadPerHour/DispersalDecayPerHour.</summary>
     private static void ApplyDispersal(PressureCell c, double dGameHours)
     {
         if (dGameHours <= 0) return;
 
-        c.Radius += (float)(DispersalRate * DispersalSpreadPerHour * dGameHours);
+        c.Radius += (float)(DispersalSpreadPerHour * dGameHours);
         if (c.Radius > MaxRadius) c.Radius = (float)MaxRadius;
 
         float minor = c.RadiusMinor > 1e-3f ? c.RadiusMinor : c.Radius;
-        minor += (float)(DispersalRate * DispersalSpreadPerHour * MinorDispersalFactor * dGameHours);
+        minor += (float)(DispersalSpreadPerHour * MinorDispersalFactor * dGameHours);
         c.RadiusMinor = Math.Min(minor, c.Radius); // never overtake the major axis
 
-        c.Strength *= (float)Math.Exp(-DispersalRate * DispersalDecayPerHour * dGameHours);
+        c.Strength *= (float)Math.Exp(-DispersalDecayPerHour * dGameHours);
     }
 
     /// <summary>Faster-than-nominal flow lowers pressure (toward low, +); stagnant air raises it.</summary>
@@ -522,7 +526,7 @@ public class WindFieldSimulation
     {
         if (dGameHours <= 0) return;
 
-        c.Strength += (float)(BernoulliStrength * BernoulliPerHour * (speed - 1.0) * dGameHours);
+        c.Strength += (float)(BernoulliPerHour * (speed - 1.0) * dGameHours);
         if (c.Strength > MaxStrength) c.Strength = (float)MaxStrength;
         else if (c.Strength < -MaxStrength) c.Strength = -(float)MaxStrength;
     }
@@ -678,8 +682,8 @@ public class WindFieldSimulation
             double elapsed = now - field.AnchorHours;
             for (int i = 0; i < n; i++)
             {
-                xs[i] = (int)(cells[i].X + cells[i].VelX * elapsed);
-                zs[i] = (int)(cells[i].Z + cells[i].VelZ * elapsed);
+                xs[i] = (int)cells[i].XAt(elapsed);
+                zs[i] = (int)cells[i].ZAt(elapsed);
             }
         }
 
@@ -784,7 +788,7 @@ public class WindFieldSimulation
 
     #region Spawning
 
-    // Cap spawns/seeds per tick so a huge calendar jump (e.g. sleeping through several days) can't
+    // Cap spawns per tick so a huge calendar jump (e.g. sleeping through several days) can't
     // flood the world in one tick, while still letting evolution speed up with world time.
     private const int MaxSpawnPerTick = 12;
 
@@ -816,8 +820,7 @@ public class WindFieldSimulation
             if (field.Cells.Count >= config.MaxActiveCells) return;
             if (!TryGetSpawnAnchor(out double cx, out double cz)) return;
 
-            // Full-range variety across the configured [CellRadiusMin, CellRadiusMax] span - synoptic
-            // systems (unlike thermal seeds/heat-cold-waves below) span the whole configured size range.
+            // Synoptic systems span the whole [CellRadiusMin, CellRadiusMax] size range.
             float radius = GameMath.Clamp(
                 (float)(CellRadiusMin + rand.NextDouble() * (CellRadiusMax - CellRadiusMin)),
                 CellRadiusMin, CellRadiusMax);
@@ -837,16 +840,15 @@ public class WindFieldSimulation
             double fx = Math.Cos(travelAngle), fz = Math.Sin(travelAngle); // downwind unit vector along the EXPECTED path
 
             // Advection speed in blocks/hour along the bearing, scaled by base strength.
-            double advect = (300.0 + rand.NextDouble() * 300.0) * Math.Max(0.2, field.BaseStrength);
+            double advect = RandomIn(SpawnAdvectSpeedMin, SpawnAdvectSpeedMax)
+                * Math.Max(SpawnAdvectMinBaseStrength, field.BaseStrength);
             double velX = fx * advect;
             double velZ = fz * advect;
 
-            // Lifetime: lows are shorter-lived/sharper than highs. Raised well past the ~50-90h dispersal-
-            // decay lifespan (see DispersalDecayPerHour) so decay - not this hard cap - is what actually
-            // ends a cell's life; at the old 12-72h range this cap fired first, cutting cells off long
-            // before they'd naturally fade, which (at the current, farther spawn distance) meant most never
-            // survived long enough to advect within range of a player at all.
-            double durationHours = isLow ? (100 + rand.NextDouble() * 100) : (150 + rand.NextDouble() * 150);
+            // Lifetime: lows are shorter-lived/sharper than highs.
+            double durationHours = isLow
+                ? RandomIn(LowLifetimeHoursMin, LowLifetimeHoursMax)
+                : RandomIn(HighLifetimeHoursMin, HighLifetimeHoursMax);
 
             double upwindAngle = travelAngle + Math.PI; // opposite the EXPECTED downwind bearing
             double bearing = upwindAngle + (rand.NextDouble() - 0.5) * 2.0 * SpawnAngleSpreadRad;
@@ -870,18 +872,10 @@ public class WindFieldSimulation
                 startZ += dirZ * extra;
             }
 
-            // Highs are spawned as strong as lows: a high starts upwind and must travel (and slowly decay)
-            // across the populated area before it can pair with a low into a front. Starting them weak (the
-            // old -0.3..-1.0) left them below the marker/front threshold by the time they arrived, so the
-            // overlay showed only lows and never drew a front line.
-            // Widened from the old 0.6..1.6 (only a 2.67x weak-to-strong spread against the MaxStrength=3.0
-            // clamp) - too narrow to make front wind visibly track pressure strength. 0.4..2.6 gives a 6.5x
-            // spread so weak and intense systems actually feel different.
-            float strength = isLow
-                ? (float)(0.4 + rand.NextDouble() * 2.2)
-                : (float)-(0.4 + rand.NextDouble() * 2.2);
+            float magnitude = (float)RandomIn(SpawnStrengthMin, SpawnStrengthMax);
+            float strength = isLow ? magnitude : -magnitude;
 
-            double minorRatio = SpawnMinorRatioMin + rand.NextDouble() * (SpawnMinorRatioMax - SpawnMinorRatioMin);
+            double minorRatio = RandomIn(SpawnMinorRatioMin, SpawnMinorRatioMax);
 
             field.Cells.Add(BuildCell(startX, startZ, strength, radius, velX, velZ, now, durationHours,
                 (float)minorRatio, (float)rand.NextDouble(), ComputeAirMassTemp(startX, startZ)));
@@ -890,6 +884,9 @@ public class WindFieldSimulation
             Dirty = true;
         }
     }
+
+    /// <summary>Uniform random value in [<paramref name="min"/>, <paramref name="max"/>).</summary>
+    private double RandomIn(double min, double max) => min + rand.NextDouble() * (max - min);
 
     /// <summary>Builds a newly-spawned cell's common fields.</summary>
     private static PressureCell BuildCell(double x, double z, float strength, float radius,
@@ -934,7 +931,7 @@ public class WindFieldSimulation
         {
             var pos = new BlockPos((int)x, sapi.World.SeaLevel, (int)z, 0);
             float seasonRel = sapi.World.Calendar.GetSeasonRel(pos); // hemisphere-aware
-            seasonWarmth = Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel)); // +1 that hemisphere's midsummer, -1 midwinter
+            seasonWarmth = TerrainSystem.TerrainThermal.SummerWarmth(seasonRel); // +1 that hemisphere's midsummer, -1 midwinter
         }
         catch (Exception e)
         {
@@ -948,7 +945,7 @@ public class WindFieldSimulation
     }
 
     /// <summary>
-    /// Pick a RANDOM online player's position as the anchor for one spawn/seed. Averaging all players
+    /// Pick a RANDOM online player's position as the anchor for one spawn. Averaging all players
     /// into a single centre would, in multiplayer, drop systems in the empty middle between distant
     /// players; choosing a random player each call instead scatters systems around every player's area
     /// over time (and is identical to "the player" in singleplayer). Reads <see cref="playerSnapshot"/>

@@ -5,9 +5,10 @@ using DynamicWind.WindSystem;
 namespace DynamicWind.TerrainSystem;
 
 /// <summary>
-/// Coarse, time-bucketed cache around the (expensive) terrain-thermal pressure function. Thermal
-/// pressure varies slowly in space and time, but <see cref="WindField.WindAt"/> samples it 4x per
-/// call (numeric pressure gradient) on a hot path, and the underlying lookup calls <c>GetClimateAt</c>.
+/// Coarse, time-bucketed cache around an expensive terrain lookup: the terrain temperature anomaly, the
+/// terrain height, or the humidity baseline. These vary slowly in space and time, but
+/// <see cref="WindField.WindAt"/> samples them several times per call (numeric gradients) on a hot path,
+/// and the temperature lookup calls <c>GetClimateAt</c>.
 /// Quantizing to a block tile + a game-hour bucket turns almost every sample into an O(1) dictionary
 /// hit, which also avoids repeatedly re-entering the weather-coupling <c>OnGetClimate</c> handler.
 /// Thread-safe (item physics may query wind off the main thread).

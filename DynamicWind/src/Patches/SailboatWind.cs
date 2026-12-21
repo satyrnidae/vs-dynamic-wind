@@ -76,22 +76,14 @@ internal static partial class SailboatWind
         if (cfg == null || field == null || !cfg.SailboatEnabled) return;
 
         // Alternate trim control (Ctrl+A/D repurposing the tiller's own turn keys) - checked regardless of
-        // furl state, same as the bracket-key path, since trim works in all three sail positions.
+        // furl state, since trim works in all three sail positions.
         if (cfg.SailboatSailAngleEnabled) HandleCtrlTrim(__instance, ref __result);
 
         // Only when under sail.
         if (__instance.WatchedAttributes.GetInt("sailPosition", 0) <= 0) return;
 
-        Vec3d pos = __instance.Pos.XYZ;
-        // GetWindSpeedAt, NOT field.WindAt: WindAt is the raw directional multiplier field (magnitude
-        // ~BaseStrength, ~0.7, even in dead calm - it's what STEERS the wind, not how hard it blows).
-        // GetWindSpeedAt runs the full OnGetWindSpeed hook (vanilla's own calm/storm noise + front excess +
-        // orographic + occlusion), the actual speed everything else in this mod (particles, foliage,
-        // windmills, vanes) reads. Using WindAt here made a well-trimmed sail thrust the boat even at a
-        // genuine 0% displayed wind speed, since WindAt's magnitude never actually reaches zero.
-        Vec3d w3 = __instance.World.BlockAccessor.GetWindSpeedAt(pos);
-        Vec2d w = new Vec2d(w3.X, w3.Z);
-        double len = w.Length();
+        // Same wind sample as Evaluate, so the thrust, the billow and the sail graph always agree.
+        if (!SampleWind(__instance, field, out double len, out double wx, out double wz)) return;
 
         // Travel direction = -viewVector (boat moves opposite its view vector for ForwardSpeed > 0). Still
         // needed as the reference frame the sail normal rotates away from, even though thrust no longer
@@ -104,11 +96,8 @@ internal static partial class SailboatWind
         tx /= tl;
         tz /= tl;
 
-        // Dead calm: 0% wind is no longer automatically "no thrust" (windBoost alone already applies its
-        // -15% floor at f=0), so a well-tacked sail still creeps in dead calm rather than stopping outright.
-        // wx/wz = 0 makes cosGamma (and so angleBoost) harmlessly neutral instead of dividing by zero.
-        double wx = len < 1e-6 ? 0 : w.X / len;
-        double wz = len < 1e-6 ? 0 : w.Y / len;
+        // Dead calm is not automatically "no thrust": windBoost alone applies its -15% floor at 0 speed, so
+        // a well-trimmed sail still creeps in dead calm rather than stopping outright.
 
         // Vanilla zeroes paddleForce whenever the sails are up, so with sailPosition > 0 the whole of
         // __result.X IS the sail term - scaling it outright is a complete substitution, not a nudge.
@@ -205,6 +194,28 @@ internal static partial class SailboatWind
         public double CombinedMult => WindMult + TrimMult;
     }
 
+    /// <summary>
+    /// The wind sample that both <see cref="Postfix"/> and <see cref="Evaluate"/> use. The speed
+    /// <paramref name="len"/> comes from <c>GetWindSpeedAt</c>: the full hook (vanilla noise, front excess,
+    /// orography, occlusion), which can reach a real 0. The unit direction comes from
+    /// <see cref="WindField.WindAt(double,double,double)"/>, whose magnitude never reaches 0. The trim
+    /// bonus is a pure function of the wind-to-sail angle, and a direction taken from a near-zero speed
+    /// vector rounds toward (0,0) and zeroes it. Returns false only if the field has no direction.
+    /// </summary>
+    private static bool SampleWind(EntityBoat boat, WindField field, out double len, out double wx, out double wz)
+    {
+        Vec3d pos = boat.Pos.XYZ;
+        Vec3d w3 = boat.World.BlockAccessor.GetWindSpeedAt(pos);
+        len = Math.Sqrt(w3.X * w3.X + w3.Z * w3.Z);
+
+        Vec2d dir = field.WindAt(pos.X, pos.Z, boat.World.Calendar.TotalHours);
+        double dirLen = dir.Length();
+        if (dirLen < 1e-6) { wx = wz = 0; return false; }
+        wx = dir.X / dirLen;
+        wz = dir.Y / dirLen;
+        return true;
+    }
+
     internal static SailState Evaluate(EntityBoat boat)
     {
         EnumAppSide side = boat.World.Side;
@@ -212,25 +223,7 @@ internal static partial class SailboatWind
         WindField? field = DynamicWindRuntime.FieldFor(side);
         if (cfg == null || field == null || !cfg.SailboatEnabled) return default;
 
-        Vec3d pos = boat.Pos.XYZ;
-
-        // Speed for WindMult comes from GetWindSpeedAt (the real, can-genuinely-be-0 displayed speed) -
-        // same source Postfix uses for the actual thrust's speed term.
-        Vec3d w3 = boat.World.BlockAccessor.GetWindSpeedAt(pos);
-        double len = new Vec2d(w3.X, w3.Z).Length();
-
-        // Direction for cosGamma/TrimMult comes from field.WindAt instead - the raw directional field,
-        // whose magnitude never actually reaches zero (see Postfix's own remarks on this). Trim bonus is a
-        // pure function of wind-to-sail ANGLE and must read the same in dead calm as in a gale; sourcing
-        // direction from GetWindSpeedAt's vector (as an earlier version of this did) meant a low-but-real
-        // wind speed sample rounded its own direction toward (0,0), which zeroed cosGamma - and so
-        // TrimMult - independent of trim or heading, exactly the "trim reads permanently zero" symptom.
-        double totalHours = boat.World.Calendar.TotalHours;
-        Vec2d dir = field.WindAt(pos.X, pos.Z, totalHours);
-        double dirLen = dir.Length();
-        if (dirLen < 1e-6) return default;
-        double wx = dir.X / dirLen;
-        double wz = dir.Y / dirLen;
+        if (!SampleWind(boat, field, out double len, out double wx, out double wz)) return default;
 
         Vec3f vv = boat.Pos.GetViewVector();
         double tx = -vv.X;

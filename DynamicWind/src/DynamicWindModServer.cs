@@ -68,6 +68,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         };
         api.Event.GameWorldSave += () => sim.Save();
         api.Event.PlayerJoin += OnPlayerJoin;
+        api.Event.PlayerDisconnect += OnPlayerDisconnect;
         api.Event.OnGetWindSpeed += OnGetWindSpeed;
         api.Event.OnGetClimate += OnGetClimate;
 
@@ -175,12 +176,15 @@ public class DynamicWindModServer : DynamicWindModCommon
         }
     }
 
+    private void OnPlayerDisconnect(IServerPlayer player)
+    {
+        // The map keeps no entry for a player who left. A rejoin sends a fresh window anyway.
+        terrainGridSent.Remove(player.PlayerUID);
+    }
+
     private void OnPlayerJoin(IServerPlayer player)
     {
         terrainGridSent.Remove(player.PlayerUID); // fresh client: needs a window even if one was sent before
-        // Order matters: OnStateReceived's BaseStrength/MeanderAmplitude/etc. overwrite whatever
-        // ApplyConfigToField set from OnConfigReceived, so Config must arrive first. The channel
-        // delivers packets in send order, so sending in this order is sufficient - don't reorder.
         ServerChannel.SendPacket(Config, player);
         ServerChannel.SendPacket(sim.Snapshot(), player);
     }
@@ -220,6 +224,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         if (sapi != null)
         {
             sapi.Event.PlayerJoin -= OnPlayerJoin;
+            sapi.Event.PlayerDisconnect -= OnPlayerDisconnect;
             sapi.Event.OnGetWindSpeed -= OnGetWindSpeed;
             sapi.Event.OnGetClimate -= OnGetClimate;
             if (tickListenerId != 0) sapi.Event.UnregisterGameTickListener(tickListenerId);

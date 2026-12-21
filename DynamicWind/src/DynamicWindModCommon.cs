@@ -72,8 +72,8 @@ public abstract class DynamicWindModCommon : ModSystem
         Channel = (api.Network.GetChannel(ChannelName) ?? api.Network.RegisterChannel(ChannelName))
             .RegisterMessageType(typeof(DynamicWindConfig))
             .RegisterMessageType(typeof(WindFieldState))
-            .RegisterMessageType(typeof(TerrainGridPacket))
-            .RegisterMessageType(typeof(ConfigUpdateRequestPacket));
+            .RegisterMessageType(typeof(ConfigUpdateRequestPacket))
+            .RegisterMessageType(typeof(TerrainGridPacket));
     }
 
     protected void LoadConfig(ICoreAPI api)
@@ -194,12 +194,8 @@ public abstract class DynamicWindModCommon : ModSystem
         // Weight that excess by which front regime(s) influence this position - see the *WindMult
         // consts above. Falls back to a neutral 1x where no low's influence reaches (plain jetstream/
         // high-pressure gradient wind, which isn't a "front" and shouldn't be gust-differentiated).
-        WindField.FrontRegimeBias regime = Field.FrontRegimeBiasAt(pos.X, pos.Z, totalHours);
-        double regimeTotal = regime.Cold + regime.Warm + regime.Occluded + regime.Stationary;
-        double frontTypeWindMult = regimeTotal > 1e-6
-            ? (regime.Occluded * OccludedWindMult + regime.Cold * ColdWindMult
-               + regime.Warm * WarmWindMult + regime.Stationary * StationaryWindMult) / regimeTotal
-            : 1.0;
+        double frontTypeWindMult = Field.FrontRegimeBiasAt(pos.X, pos.Z, totalHours)
+            .WeightedMean(OccludedWindMult, ColdWindMult, WarmWindMult, StationaryWindMult);
 
         double speed = (vsSpeed * Field.JetStreak(pos.X, pos.Z, totalHours) + FrontWindStrength * frontExcess * frontTypeWindMult) * oroFactor;
 

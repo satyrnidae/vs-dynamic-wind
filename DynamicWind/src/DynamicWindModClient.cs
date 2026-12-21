@@ -22,7 +22,7 @@ public class DynamicWindModClient : DynamicWindModCommon
     private ICoreClientAPI capi = null!;
     private IClientNetworkChannel ClientChannel => (IClientNetworkChannel)Channel;
     private Harmony? harmony;
-    private SailTrimInput? sailTrimInput;
+    private SailDiagnosticsCommands? sailDiagnostics;
     // Latest server-synced terrain window; swapped whole (immutable), read lock-free from the wind hook.
     private volatile TerrainHeightGrid? terrainGrid;
 
@@ -85,8 +85,8 @@ public class DynamicWindModClient : DynamicWindModCommon
 
         // Sail trim diagnostics (".dwind sail" / ".dwind sailgraph"). Trim itself now comes from Ctrl+A/D
         // (SailboatWind.HandleCtrlTrim), read directly off synced EntityControls - no client input to wire up here.
-        sailTrimInput = new SailTrimInput(api);
-        sailTrimInput.Register();
+        sailDiagnostics = new SailDiagnosticsCommands(api);
+        sailDiagnostics.Register();
 
         harmony = new Harmony("dynamicwind.client");
         CloudRendererPatch.Apply(harmony, api, Mod.Logger);
@@ -109,8 +109,8 @@ public class DynamicWindModClient : DynamicWindModCommon
             HudClockHumidityPatch.Apply(harmony, api, Mod.Logger);
         }
 
-        // Wind-direction arrow overlay on the minimap + world map. Registered before the map manager
-        // instantiates layers (OnLvlFinalize), so it is picked up automatically.
+        // Wind-direction arrow overlay on the world map (all layers skip the minimap). Registered before the
+        // map manager instantiates layers (OnLvlFinalize), so it is picked up automatically.
         WorldMapManager? mapManager = api.ModLoader.GetModSystem<WorldMapManager>();
         mapManager?.RegisterMapLayer<WindArrowMapLayer>("dynamicwindarrows", 1.0);
         mapManager?.RegisterMapLayer<DopplerRadarMapLayer>("dynamicwindradar", 0.9);
@@ -146,8 +146,8 @@ public class DynamicWindModClient : DynamicWindModCommon
         ApplyConfigToField();
     }
 
-    // Overwrites BaseStrength/MeanderAmplitude/CyclonicInflowAngle/SeasonalBiasZ set by OnConfigReceived's
-    // ApplyConfigToField - relies on DynamicWindModServer.OnPlayerJoin sending Config before this snapshot.
+    // Sets BaseStrength/MeanderAmplitude/CyclonicInflowAngle/SeasonalBiasZ. ApplyConfigToField sets other
+    // fields only, so the order of the config and state packets does not matter.
     private void OnStateReceived(WindFieldState s)
     {
         if (s?.Cells == null) return;
@@ -194,7 +194,7 @@ public class DynamicWindModClient : DynamicWindModCommon
             capi.Event.OnGetWindSpeed -= OnGetWindSpeed;
             capi.Event.OnGetClimate -= OnGetClimate;
         }
-        sailTrimInput = null;
+        sailDiagnostics = null;
         if (harmony != null) PatchGuard.Release(harmony.Id);
         harmony?.UnpatchAll("dynamicwind.client");
         DynamicWindRuntime.ClientField = null;

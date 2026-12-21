@@ -20,7 +20,7 @@ namespace DynamicWind.Patches;
 /// this block (<see cref="IBlockAccessor.GetWindSpeedAt"/>, the same value the HUD/particles/etc. see),
 /// then scales it by |cos theta| between that wind and the rotor axle (<c>ownFacing</c>) rescaled onto
 /// [<see cref="WindmillMinEfficiency"/>, 1] - parallel = full power, perpendicular = the
-/// configured minimum efficiency (NOT a flat floor on the result: the whole curve is remapped, so power
+/// minimum efficiency (NOT a flat floor on the result: the whole curve is remapped, so power
 /// still varies continuously across every angle) - and records the SIGN of the alignment: when the wind
 /// comes from behind the rotor (cos theta &lt; 0) the mill should turn backwards. Exactly edge-on that sign is
 /// numerical noise, so the direction there comes from which SIDE the wind passes on instead
@@ -35,8 +35,9 @@ namespace DynamicWind.Patches;
 ///
 /// The engine can't reverse from a negative windSpeed alone (<see cref="BEBehaviorMPRotor"/>.GetTorque
 /// does <c>Max(0, ...)</c>, so a negative target just stalls). So we keep windSpeed as the positive torque
-/// magnitude and instead NEGATE the rotor's torque in a GetTorque postfix when it's wind-reversed, which
-/// drives the mechanical network the other way.
+/// magnitude. For a wind-reversed rotor, a GetTorque prefix flips the rotor's <c>propagationDir</c> and a
+/// finalizer restores it, which drives the mechanical network the other way and keeps vanilla's speed
+/// governor working in reverse.
 /// </summary>
 internal static class WindmillDirectionality
 {

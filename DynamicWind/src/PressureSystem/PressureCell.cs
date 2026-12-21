@@ -103,6 +103,12 @@ public class PressureCell
     [ProtoIgnore]
     public bool IsLow => Strength > 0f;
 
+    /// <summary>Center X after <paramref name="elapsed"/> game-hours of linear advection from the anchor.</summary>
+    public double XAt(double elapsed) => X + VelX * elapsed;
+
+    /// <summary>Center Z after <paramref name="elapsed"/> game-hours of linear advection from the anchor.</summary>
+    public double ZAt(double elapsed) => Z + VelZ * elapsed;
+
     /// <summary>Independent copy. Every field is a value type, so a shallow copy is a full copy.</summary>
     public PressureCell Clone() => (PressureCell)MemberwiseClone();
 

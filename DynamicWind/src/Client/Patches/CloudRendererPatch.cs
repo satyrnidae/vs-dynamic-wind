@@ -24,6 +24,9 @@ namespace DynamicWind.Client.Patches;
 /// strong flow), and - crucially - when the wind reverses inside a pressure system the clouds reverse
 /// with it (the old code projected the eastward-contaminated eased magnitude, which collapsed to ~0 at
 /// reversal, stalling the clouds instead of turning them around).
+/// The vector comes from <see cref="WindField.WindAt(double,double,double)"/>, not <c>GetWindSpeedAt</c>.
+/// Clouds follow the synoptic flow aloft. The surface hook applies occlusion at the player's position, so
+/// clouds would stop each time the player goes indoors. It also applies orography and vanilla's gusts.
 /// Fully guarded per-class: if a type/method/fields can't be resolved (e.g. a future game version renames
 /// or removes one of the renderers), that one is skipped with a log and the other still patches.
 /// </summary>

@@ -38,4 +38,14 @@ public class PressureCellTests
         Assert.Equal(1, copy.X);
         Assert.Equal(3f, copy.Strength);
     }
+
+    [Fact]
+    public void XAtZAt_ExtrapolateLinearlyFromTheAnchor()
+    {
+        PressureCell cell = Sample(); // X 1, Z 2, VelX 5, VelZ 6
+
+        Assert.Equal(1.0, cell.XAt(0));
+        Assert.Equal(11.0, cell.XAt(2));
+        Assert.Equal(-4.0, cell.ZAt(-1));
+    }
 }

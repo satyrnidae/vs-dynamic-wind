@@ -36,7 +36,6 @@ internal static class WeatherCoupling
     // exp() keeps the result strictly positive and makes low/high exact reciprocals: pressure +p
     // multiplies by k, -p divides by the same k.
     private const double PrecipLogGain = 0.55;  // exponent per unit of (clamped) pressure
-    private const double PressureClamp = 1.5;
 
     // Deliberately NO upper clamp: GetPrecipitation is Max(0, cloudness - 0.5) with no ceiling, so
     // capping cloudness at 1 here would silently cap precipitation at 0.5 and flatten every storm core
@@ -50,9 +49,6 @@ internal static class WeatherCoupling
     private const double ColdPrecipMult = 1.2;
     private const double WarmPrecipMult = 0.7;
     private const double StationaryPrecipMult = 0.8;
-
-    // Former DynamicWindConfig tunable, now a fixed constant (see DynamicWindConfig's class remarks).
-    private const double StormCouplingStrength = 1.0;
 
     #endregion
 
@@ -127,26 +123,21 @@ internal static class WeatherCoupling
         if (field == null) return;
 
         double totalHours = totalDays * (__instance!.api.World.Calendar.HoursPerDay);
-        double p = field.CellPressureAt(posX, posZ, totalHours);
-        if (p > PressureClamp) p = PressureClamp;
-        else if (p < -PressureClamp) p = -PressureClamp;
+        double p = WindField.ClampPressure(field.CellPressureAt(posX, posZ, totalHours));
 
         // Weight the low side by which front regime(s) influence this position (occluded > cold > warm >
         // stationary, see constants above). Highs have no front regime, so they scale down uniformly.
         double typeMult = 1.0;
         if (p > 0)
         {
-            WindField.FrontRegimeBias regime = field.FrontRegimeBiasAt(posX, posZ, totalHours);
-            double regimeTotal = regime.Cold + regime.Warm + regime.Occluded + regime.Stationary;
-            if (regimeTotal > 1e-6)
-                typeMult = (regime.Occluded * OccludedPrecipMult + regime.Cold * ColdPrecipMult
-                            + regime.Warm * WarmPrecipMult + regime.Stationary * StationaryPrecipMult) / regimeTotal;
+            typeMult = field.FrontRegimeBiasAt(posX, posZ, totalHours)
+                .WeightedMean(OccludedPrecipMult, ColdPrecipMult, WarmPrecipMult, StationaryPrecipMult);
         }
 
         // Multiply vanilla's cloudness: + pressure (low) scales up past the precip threshold, - (high)
         // scales down. Deliberately proportional - a region vanilla left dry stays dry, since a pressure
         // system modulates an existing pattern rather than inventing one.
-        __result *= (float)Math.Exp(StormCouplingStrength * p * typeMult * PrecipLogGain);
+        __result *= (float)Math.Exp(p * typeMult * PrecipLogGain);
 
         if (__result < 0f) __result = 0f;
     }

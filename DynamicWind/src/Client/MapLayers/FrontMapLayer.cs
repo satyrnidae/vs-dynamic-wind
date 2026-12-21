@@ -53,7 +53,7 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     private const double IsobarGridBaseStep = 512.0;
     private const int IsobarGridMaxCells = 4000;
     private const double IsobarStep = 0.2;    // fixed absolute pressure spacing - real-chart style (see remarks below)
-    private const int IsobarMaxRings = 12;    // safety cap for a near-max-strength cell (e.g. a heat/cold wave)
+    private const int IsobarMaxRings = 12;    // safety cap for a near-max-strength cell
 
     private DynamicWindConfig? cfg;
     private ICoreClientAPI? capi;
@@ -62,7 +62,6 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     private MeshRef? semiMesh;
     private int texWhite, texHigh, texLow;
     private readonly Matrixf mvMat = new();
-    private static readonly Vec4f White = new(1f, 1f, 1f, 1f);
 
     private readonly List<FrontMarker> markers = new();
     private readonly List<FrontLine> lines = new();

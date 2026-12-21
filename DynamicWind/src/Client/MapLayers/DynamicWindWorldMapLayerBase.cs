@@ -84,7 +84,7 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
     /// extraGlow/applyColor/noTexture uniforms, the given texture, and the current projection matrix.</summary>
     protected static IShaderProgram BindStandardShader(ICoreClientAPI capi, int texId)
     {
-        IShaderProgram shader = capi.Render.GetEngineShader((EnumShaderProgram)17);
+        IShaderProgram shader = capi.Render.GetEngineShader(EnumShaderProgram.Gui);
         shader.Uniform("extraGlow", 0);
         shader.Uniform("applyColor", 0);
         shader.Uniform("noTexture", 0f);
@@ -102,6 +102,9 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
         sy = (float)(b.renderY + fz * b.InnerHeight);
         return fx >= -0.05 && fx <= 1.05 && fz >= -0.05 && fz <= 1.05;
     }
+
+    /// <summary>Untinted vertex color.</summary>
+    protected static readonly Vec4f White = new(1f, 1f, 1f, 1f);
 
     protected static Vec4f Lerp(Vec4f a, Vec4f b, float t)
         => new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t, 1f);

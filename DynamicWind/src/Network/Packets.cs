@@ -38,8 +38,8 @@ public class WindFieldState
 
 /// <summary>
 /// Client-to-server request to change the live config (e.g. from the ConfigLib GUI). The server
-/// validates the sender's privilege before applying; non-privileged requests are ignored and the
-/// client is reverted on the next config broadcast.
+/// validates the sender's privilege before applying. For a non-privileged request, the server sends the
+/// current config back to that client at once, which reverts its local edit.
 /// </summary>
 [ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
 public class ConfigUpdateRequestPacket

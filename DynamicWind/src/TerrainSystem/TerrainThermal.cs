@@ -34,7 +34,12 @@ internal static class TerrainThermal
     /// this far from ambient. Callers that need a normalised [-1, 1] shape divide by it.</summary>
     public const double Amplitude = 6.0;
     private const double WaterFullDepth = 20.0; // blocks of depth for full contribution
-    private const double SummerPeakRel = 0.59725; // matches WindFieldSimulation.SummerPeakRel
+
+    /// <summary>Center of the "Summer" season band from GameCalendar.GetSeason: (0.4685 + 0.726) / 2.</summary>
+    public const double SummerPeakRel = 0.59725;
+
+    /// <summary>Seasonal warmth for a <c>GetSeasonRel</c> value: +1 at midsummer, -1 at midwinter.</summary>
+    public static double SummerWarmth(float seasonRel) => Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel));
 
     /// <summary>Near-surface temperature anomaly in deg C at (x, z). + = warmer than ambient, - = cooler.</summary>
     public static double TemperatureAnomalyAt(IWorldAccessor world, double x, double z, double totalHours)
@@ -73,7 +78,7 @@ internal static class TerrainThermal
         double tempFactor = GameMath.Clamp((cc.Temperature + 5.0) / 30.0, 0.0, 1.0); // -5..25 deg C -> 0..1
         double coeff = 0.2 + 0.8 * aridity;                       // warmer than ambient (positive)
         // Stored heat: a solid 0.45 floor at night (ground stays warm) rising to full at solar noon - so
-        // land thermals still drive pressure overnight, just less than under the midday sun.
+        // land stays warmer than ambient overnight, just less than under the midday sun.
         double mag = (0.45 + 0.55 * diurnal) * (0.3 + 0.7 * tempFactor);
         return coeff * mag * Amplitude;
     }
@@ -88,7 +93,7 @@ internal static class TerrainThermal
     }
 
     /// <summary>Same cosine seasonal-warmth signal <c>WindFieldSimulation</c> uses for its own independent
-    /// purposes (birth air-mass temperature, heat/cold-wave season pick): +1 at that hemisphere's midsummer,
+    /// purposes (birth air-mass temperature, seasonal jetstream bias): +1 at that hemisphere's midsummer,
     /// -1 at midwinter. Mutates <paramref name="pos"/>'s Y transiently (GetSeasonRel only needs X/Z, but the
     /// convention elsewhere in this mod is to pass Y = sea level) and restores it before returning, since
     /// callers pass in their own shared <see cref="BlockPos"/> and still need it unchanged afterward.</summary>
@@ -99,7 +104,7 @@ internal static class TerrainThermal
         {
             pos.Y = world.SeaLevel;
             float seasonRel = world.Calendar.GetSeasonRel(pos);
-            return Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel));
+            return SummerWarmth(seasonRel);
         }
         catch (Exception e)
         {

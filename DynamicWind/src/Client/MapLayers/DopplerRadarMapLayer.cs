@@ -87,7 +87,6 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     private const double LegendLabelToBarGap = 6;  // row label baseline -> bar top
     private const double LegendBarToTextGap = 12;  // bar bottom -> endpoint-label baseline
     private const double LegendRowGap = 14;        // bottom of one row's endpoint labels -> next row label's top
-    private static readonly Vec4f White = new(1f, 1f, 1f, 1f);
 
     #endregion
 

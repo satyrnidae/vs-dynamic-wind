@@ -143,8 +143,8 @@ public static class FrontComputer
             {
                 PressureCell c = field.Cells[i];
                 if (Math.Abs(c.Strength) < MarkerMinStrength) continue;
-                ex[i] = c.X + c.VelX * elapsed;
-                ez[i] = c.Z + c.VelZ * elapsed;
+                ex[i] = c.XAt(elapsed);
+                ez[i] = c.ZAt(elapsed);
                 markers.Add(new FrontMarker
                 {
                     X = ex[i], Z = ez[i], IsHigh = !c.IsLow,
@@ -358,7 +358,7 @@ public static class FrontComputer
             if (j == selfIndex) continue;
             PressureCell o = field.Cells[j];
             if (Math.Abs(o.Strength) < MarkerMinStrength) continue;
-            double ox = o.X + o.VelX * elapsed, oz = o.Z + o.VelZ * elapsed;
+            double ox = o.XAt(elapsed), oz = o.ZAt(elapsed);
             double dx = ox - cx, dz = oz - cz;
             double oRadius = Math.Max(o.Radius, o.RadiusMinor);
             double threshold = (ownRadius + oRadius) * OverlapDistanceFactor;
@@ -411,7 +411,7 @@ public static class FrontComputer
             if (j == selfIndex) continue;
             PressureCell o = field.Cells[j];
             if (Math.Abs(o.Strength) < MarkerMinStrength) continue;
-            double ox = o.X + o.VelX * elapsed, oz = o.Z + o.VelZ * elapsed;
+            double ox = o.XAt(elapsed), oz = o.ZAt(elapsed);
             double oRadius = Math.Max(o.Radius, o.RadiusMinor);
             double dx = ox - cx, dz = oz - cz;
             double maxOverlapDist = (ownRadius + oRadius) * OverlapDistanceFactor;

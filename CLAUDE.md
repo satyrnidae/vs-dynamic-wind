@@ -26,7 +26,8 @@ systems, and couples the rest of the world to it:
   direction, then ADDS front wind = `FrontWindStrength * max(0, |cell-only WindAt| - BaseStrength)` (the
   amount pressure CELLS - fronts/highs/lows - push the field above its calm baseline). This excess is
   deliberately measured with the terrain-thermal sea-breeze gradient (see "Terrain thermal temperature /
-  sea breeze" below) EXCLUDED (`WindField.WindAt(..., includeTerrainGradient: false)`) - that gradient is real and
+  sea breeze" below) EXCLUDED (the one-pass `WindField.WindAt` overload also returns the cells-only magnitude,
+  taken before the sea-breeze term) - that gradient is real and
   still steers the wind's DIRECTION everywhere via the normal (terrain-included) `WindAt` call, but it's
   present near almost any coastline/terrain contrast regardless of whether a pressure system is nearby,
   so folding it into `frontExcess` would inflate average speed well outside any actual front. So a calm
@@ -36,7 +37,8 @@ systems, and couples the rest of the world to it:
 - **Clouds** - Harmony postfix on both `CloudRenderer.CloudTick` and `FluffyClouds.CloudRendererMap.CloudTick`
   (whichever is active for the player's cloud-quality setting) rotates the cloud-drift vector to the wind bearing.
 - **Windmills** - Harmony postfix on `BEBehaviorWindmillRotor.CheckWindSpeed`: power x cos(angle between
-  wind and rotor axle). Head-on = full, from-behind = negative → spins backwards. `WindmillMinEfficiency`
+  wind and rotor axle). The postfix replaces vanilla's `windSpeed`, so it applies vanilla's cave gate
+  itself (`VaneWind.IsOccluded`: sun light < 5 and `undergroundWindmills` off reads calm). Head-on = full, from-behind = negative → spins backwards. `WindmillMinEfficiency`
   is the efficiency at exactly PERPENDICULAR, applied by rescaling the alignment curve onto
   `[MinEfficiency, 1]` - **not** by clamping the result (`max(|dot|, min)`, the original implementation,
   flattened every angle below the threshold to one identical speed and held that power right up to the
@@ -105,8 +107,9 @@ systems, and couples the rest of the world to it:
   positions at once - every sampled frame, not just the two endpoints, since the solve is nonlinear
   (elements absent from whichever branch is currently tessellated are simply never resolved against, same
   as any other unreferenced element in a keyframe). `EntityBehaviorSailTrim.Pose()` just
-  starts the animation and scrubs `RunningAnimation.CurrentFrame = 90 - CurrentAngleDeg` - MIRRORED, not
-  `+ CurrentAngleDeg`: the keyframes were baked with `MastORIGIN`'s own `rotationY` set directly to
+  starts the animation and scrubs `RunningAnimation.CurrentFrame` to `FrameForAngle(CurrentAngleDeg)` - the
+  piecewise inverse of the three authored keyframes (frame 0 = +90°, 89 = 0°, 179 = -90°) applied to the
+  MIRRORED angle `-CurrentAngleDeg`: the keyframes were baked with `MastORIGIN`'s own `rotationY` set directly to
   `frame - 90`, which turned out to swing the visual sail normal opposite to what `SailboatWind`'s cos/sin
   convention assumes for the same signed `CurrentAngleDeg` (facing the wind visually read as feathered to
   the thrust model and vice versa). Requesting the mirror frame flips mast, yard AND both clew sheets
@@ -138,9 +141,8 @@ systems, and couples the rest of the world to it:
   (e.g. a re-tessellation rebuilds the animator with fresh, inactive `RunningAnimation` objects) - which
   read as "the animation just doesn't apply," no crash, no log. `IsAnimationActive` checks the real
   active-state flag instead; this is the exact pattern vanilla's own `EntityBoat.OnRenderFrame` uses to
-  keep the weathervane animation continuously running. Two controls:
-  hold-to-swing keybinds (`[` / `]`, `src/Client/SailTrimInput.cs` - **not** `,`/`.`: period opens chat to
-  type a client command, so a period binding never reaches the hotkey) and right-clicking either sheet
+  keep the weathervane animation continuously running. Two controls: Ctrl+A/D while steering (see
+  "Alternate trim control" below; the old `[` / `]` keybinds are removed) and right-clicking either sheet
   handle (`SheetLAP`/`SheetRAP`) for a `SailboatTrimStepDeg` nudge. Those two boxes come from invisible
   `SheetHandleL`/`SheetHandleR` elements the shape patch adds under `ORIGIN` - 7px cubes covering the deck
   cleat (`RibNc5` port / `knob6` starboard) AND every branch's knot. They hang on the HULL, not the rope:
@@ -152,7 +154,7 @@ systems, and couples the rest of the world to it:
   active? angle moving?) for the boat you are sitting in, so an inert control localises to a link instead
   of needing a guess; `.dwind sailgraph` toggles a live Cairo-drawn HUD graph (`Client/Gui/GuiDialogSailGraph`)
   scrolling the wind/trim/combined mult terms over the last 10s, for visually confirming the trim curve
-  while sweeping the sail instead of re-running `.dwind sail` over and over. The keybinds send **intent**
+  while sweeping the sail instead of re-running `.dwind sail` over and over. Ctrl+A/D sends **intent**
   (-1/0/+1), not increments - the server integrates it, so a lost packet can't accumulate drift and the
   sail stops by itself on dismount/disconnect. The Harmony postfix on `EntityBoat.SeatsToMotion`
   (`SailboatWind.TrimmedFactor`/`FactorForCosGamma`) multiplies vanilla's constant sail force by
@@ -189,9 +191,8 @@ systems, and couples the rest of the world to it:
   unconditionally before the furl gate, since trim works furled or not) - reads
   `EntityBehaviorSeatable.ControllingControls`, the same synced control state vanilla's own turn term
   already used, and while Ctrl is held zeroes that turn term and repurposes A/D to drive
-  `EntityBehaviorSailTrim.SetTrimIntent` instead - the same `trimIntent` field the bracket-key hotkeys
-  write, zeroed unconditionally whenever Ctrl isn't held so this path can't stomp the independent
-  bracket-key path.
+  `EntityBehaviorSailTrim.SetTrimIntent` instead. It zeroes `trimIntent` whenever Ctrl isn't held. This
+  is the only keyboard trim input.
 
   `SailboatWind.Evaluate(boat)` is the shared, general-purpose readout of this whole model for a given
   boat (`SailboatWind.SailState`: raw `WindMult`/`TrimMult` - neither term ever carries the `1.0 +`
@@ -200,8 +201,8 @@ systems, and couples the rest of the world to it:
   and `EntityBehaviorSailTrim.UpdateBillow` (see "Sail billow" below) read it. Because `GetWindSpeedAt`
   runs the whole `OnGetWindSpeed` hook chain (front excess, orographic, occlusion) and isn't a cheap read,
   `EntityBehaviorSailTrim` computes it once per tick (`LastState`) rather than each caller re-evaluating
-  it independently - `Evaluate` itself sources wind DIRECTION from `field.WindAt` rather than
-  `GetWindSpeedAt`'s own vector (see "Sail billow" below for why: the latter's magnitude genuinely reaches
+  it independently. `Evaluate` and the thrust `Postfix` share one sample (`SailboatWind.SampleWind`): speed
+  from `GetWindSpeedAt`, DIRECTION from `field.WindAt` rather than `GetWindSpeedAt`'s own vector (see "Sail billow" below for why: the latter's magnitude genuinely reaches
   zero, which would zero the direction and so `TrimMult` along with it, independent of trim or heading).
 
 - **Sail billow intensity** (not to be confused with "REMOVED: sail billow" below, a different, abandoned
@@ -657,7 +658,7 @@ systems, and couples the rest of the world to it:
   unphysical, and driving the coastal flow off the temperature field directly is both the physically
   primary formulation and one fewer indirection. Horizontal pressure is therefore purely synoptic (moving
   cells), with the altitude lapse on top. Note the sea breeze is a DIRECTION contribution as far as speed
-  accounting goes - `ComputeWindSpeed` measures front excess with `includeTerrainGradient: false` precisely
+  accounting goes - `ComputeWindSpeed` measures front excess from the cells-only magnitude precisely
   so this ever-present coastal gradient can steer the wind everywhere without inflating average speed
   outside any real pressure system.
   NOTE: `WeatherCoupling.OnGetClimate` calls into the thermal lookup → `GetClimateAt`, so it uses a
@@ -677,7 +678,7 @@ systems, and couples the rest of the world to it:
 - **Seasonal jetstream bias** - the westerly base flow tilts N/S with the seasons: poleward in summer,
   equatorward in winter. So a northern-hemisphere section is southwesterly in summer / northwesterly in
   winter, and a southern section is the mirror. Implemented as a single signed factor `WindField.SeasonalBiasZ`
-  ∈ [-1,1] added to the base jetstream angle (`SeasonalBiasMaxAngle`, now a hardcoded constant at 45° -
+  ∈ [-1,1] added to the base jetstream angle (`SeasonalBiasMaxAngle`, now a hardcoded constant at 60° -
   only the `SeasonalBias` on/off toggle is still real config). The server recomputes it each tick from `Calendar.GetSeasonRel` + `GetHemisphere` at a
   reference position (`summerness = cos(2π*(seasonRel - 0.597))`, times the poleward Z sign: N pole = -Z,
   S pole = +Z) and syncs it in `WindFieldState`. It is **globally uniform** because VS offsets southern-
@@ -735,10 +736,10 @@ systems, and couples the rest of the world to it:
   with wind speed so low speeds stay legible.
   Each samples `GetWindSpeedAt` at its cell's world midpoint (player Y), rotates to the bearing, and scales
   its length by wind speed (~10% at 1% speed → 100% at full; hidden at 0%). The greyscale arrow art is tinted
-  by pressure (from the synced field's `PressureAt`): low → crimson `#FF1000`, high → cobalt `#2651FF`,
+  by pressure (from the synced field's `CellPressureAt`): low → crimson `#FF1000`, high → cobalt `#2651FF`,
   neutral → white. Fixed screen grid → zooming out makes each arrow cover more world distance. Registered via
   `WorldMapManager.RegisterMapLayer`; arrow art at `assets/dynamicwind/textures/icons/wind-direction.png`.
-  Resampled ~7x/s and cached for perf.
+  Resampled every 0.5 s (`RecomputeInterval`) and cached for perf.
 - **Doppler radar** (`Client/MapLayers/DopplerRadarMapLayer`, world-map only like the fronts/isobars layer,
   and client-only since it reads the client's own already-weather-coupled pressure field directly) -
   samples `GetPrecipitation` on a grid coarsened the same way isobars are, colors each cell via a 7-stop
@@ -819,6 +820,11 @@ Cell positions are advected from a single anchor time, so one snapshot stays cor
   just a label.
 - **Graceful degrade:** every Harmony patch resolves its target via `AccessTools` and logs + no-ops if the
   target/fields are missing, so a game update can't crash the mod (gameplay wind still works).
+- **Patches that both sides apply** (sailboat, weather coupling, Immersive Body Temperature compat) claim a
+  key in `Patches/PatchGuard` before they patch. Singleplayer runs both sides in one process, and Harmony
+  deduplicates only per owner id, so a second attachment would run the postfix twice. Each postfix picks
+  its side from the object it runs on, so one attachment serves both. `Dispose` calls
+  `PatchGuard.Release` before `UnpatchAll`.
 
 ## Dependencies
 

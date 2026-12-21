@@ -39,7 +39,6 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
     private readonly Matrixf mvMat = new();
 
     // Pressure tint endpoints (arrow art is greyscale; rgbaIn multiplies it).
-    private static readonly Vec4f White = new(1f, 1f, 1f, 1f);
     private static readonly Vec4f LowColor = FrontColors.WarmCrimson; // shared with warm-front rendering
     private static readonly Vec4f HighColor = FrontColors.ColdBlue; // shared with cold-front rendering
 
@@ -188,7 +187,7 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
                 // Pressure tint: low (+) -> crimson, high (-) -> sky blue, neutral -> white. The map is a
                 // horizontal slice, so we use the 2D field WITHOUT the vertical altitude lapse (which is
                 // a per-Y effect - adding it here just washes every tile by a constant playerY offset).
-                double p = field?.PressureAt(wx, wz, th) ?? 0.0;
+                double p = field?.CellPressureAt(wx, wz, th) ?? 0.0;
                 float t = (float)Math.Min(1.0, Math.Abs(p));
                 cColor[idx] = Lerp(White, p >= 0 ? LowColor : HighColor, t);
 
