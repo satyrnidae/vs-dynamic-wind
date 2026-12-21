@@ -1,4 +1,6 @@
 {
+    "game:dynamicwind-client": "Dynamic Wind (Client)",
+
     "description-SeasonalBias": "Shift the westerly bias north/south with the seasons: poleward in summer, equatorward in winter.",
     "setting-SeasonalBias": "Seasonal N/S bias",
 
@@ -9,11 +11,11 @@
     "setting-HumidityEnabled": "Dynamic humidity",
     "description-HumidityBodyTempCompatEnabled": "If the Immersive Body Temperature mod is installed, let dynamic humidity reduce its cooling effectiveness and slow outdoor wetness drying.",
     "setting-HumidityBodyTempCompatEnabled": "Body temperature mod compat",
-    "description-HumidityHudClockLineEnabled": "If the HUD Clock mod is installed, show a live relative-humidity (RH) line on its HUD.",
-    "setting-HumidityHudClockLineEnabled": "HUD Clock RH line",
+    "dynamicwind-client:description-HumidityHudClockLineEnabled": "If the HUD Clock mod is installed, show a live relative-humidity (RH) line on its HUD.",
+    "dynamicwind-client:setting-HumidityHudClockLineEnabled": "HUD Clock RH line",
 
-    "description-CloudsFollowWind": "Make clouds drift along the true wind direction.",
-    "setting-CloudsFollowWind": "Clouds follow wind",
+    "dynamicwind-client:description-CloudsFollowWind": "Make clouds drift along the true wind direction.",
+    "dynamicwind-client:setting-CloudsFollowWind": "Clouds follow wind",
 
     "description-AdvectWithWind": "Advect pressure cells along the local wind instead of a fixed jetstream velocity.",
     "setting-AdvectWithWind": "Cells drift with the wind",
@@ -54,12 +56,12 @@
     "*-selectionbox-SheetLAP": "Trim sails left",
     "*-selectionbox-SheetRAP": "Trim sails right",
 
-    "description-DopplerRadarMapLayerVisibleByDefault": "Show or hide the precipitation radar map layer by default",
-    "setting-DopplerRadarMapLayerVisibleByDefault": "Show precipitation radar",
-    "description-FrontMapLayerVisibleByDefault": "Show or hide the weather fronts map layer by default",
-    "setting-FrontMapLayerVisibleByDefault": "Show weather fronts",
-    "description-WindDirectionMapLayerVisibleByDefault": "Show or hide the wind direction and speed map layer by default",
-    "setting-WindDirectionMapLayerVisibleByDefault": "Show wind direction and speed",
+    "dynamicwind-client:description-DopplerRadarMapLayerVisibleByDefault": "Show or hide the precipitation radar map layer by default",
+    "dynamicwind-client:setting-DopplerRadarMapLayerVisibleByDefault": "Show precipitation radar",
+    "dynamicwind-client:description-FrontMapLayerVisibleByDefault": "Show or hide the weather fronts map layer by default",
+    "dynamicwind-client:setting-FrontMapLayerVisibleByDefault": "Show weather fronts",
+    "dynamicwind-client:description-WindDirectionMapLayerVisibleByDefault": "Show or hide the wind direction and speed map layer by default",
+    "dynamicwind-client:setting-WindDirectionMapLayerVisibleByDefault": "Show wind direction and speed",
 
     "direction-N": "Southerly",
     "direction-NE": "Southwesterly",

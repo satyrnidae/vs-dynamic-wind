@@ -106,7 +106,7 @@ world follows that direction.
   through it.
 - Rendering and sound run on the client only. The server tracks placement and support. If the support
   block disappears, the vane drops itself, as a torch does.
-- The vanes have no config knobs. `RotorvaneSpeedMult` and similar values are constants (see
+- The vanes have no config knobs. `RotorvaneSpeedMult` and similar values are magic numbers (see
   "Conventions").
 
 ### Sailboats
@@ -807,7 +807,7 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
   northern-hemisphere section is southwesterly in summer and northwesterly in winter. A southern section is
   the mirror.
 - One signed factor, `WindField.SeasonalBiasZ` in [-1,1], adds to the base jetstream angle. The maximum
-  (`SeasonalBiasMaxAngle`) is a constant of 60°. Only the `SeasonalBias` on/off toggle is config.
+  (`SeasonalBiasMaxAngle`) is a magic number of 60°. Only the `SeasonalBias` on/off toggle is config.
 - The server computes it each tick from `Calendar.GetSeasonRel` and `GetHemisphere` at a reference position:
   `summerness = cos(2π*(seasonRel - 0.597))`, times the poleward Z sign (north pole = -Z, south pole = +Z).
   `WindFieldState` syncs it.
@@ -818,8 +818,8 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
 
 ### Pressure dynamics
 
-`WindFieldSimulation` evolves the cells. Nearly every rate and strength below is a constant, not config (see
-"Conventions"). The cells are a living field, not static gaussians.
+`WindFieldSimulation` evolves the cells. Nearly every rate and strength below is a magic number, not config
+(see "Conventions"). The cells are a living field, not static gaussians.
 
 - **Advection.** Each server tick, a cell eases its velocity toward the local background wind
   (`WindAt(x,z,t,excludeCell)`, without itself). The approach is exponential at `VelocityEaseRatePerHour`,
@@ -865,7 +865,7 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
   - Client: the synced terrain height window, with the rain-map height outside it (see "Known limitations").
 - Wind that climbs into a slope slows down (stagnation) and curves along the contour around the obstacle.
 - Wind behind higher terrain upwind slows in the lee wake.
-- Constants: `OroSlowdown`, `OroDeflection`, `OroWake`, `OroHeightThreshold`.
+- Magic numbers: `OroSlowdown`, `OroDeflection`, `OroWake`, `OroHeightThreshold`.
 
 ### ThermalCache
 
@@ -922,7 +922,7 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
 
 ## Pressure cell size and spawning
 
-- Cell radii come directly from `[CellRadiusMin, CellRadiusMax]`, constants of about 15,000 to 30,000
+- Cell radii come directly from `[CellRadiusMin, CellRadiusMax]`, magic numbers of about 15,000 to 30,000
   blocks. These are large, synoptic-scale systems. The loaded-chunk extent of the server does not affect
   them. `WindFieldSimulation.Spawn` is the only spawner and samples the full range.
 - A new cell spawns about 40,000 blocks (`SpawnDistanceBlocks` ± `SpawnDistanceJitter`) from a random
@@ -971,7 +971,31 @@ lets Harmony patches reach the field and config of their side.
 
 ## Conventions
 
-- **Config** (`DynamicWindConfig`):
+- **Config files** (`Config/ConfigPaths.cs`). All files are in `ModConfig/dynamicwind/`, and each file holds one
+  kind of setting:
+  - `config.json`: the synced settings (`DynamicWindConfig`). The server copy is the one that counts.
+  - `client.json`: the settings of each player (`DynamicWindClientConfig`). They never go over the network.
+  - `magicnumbers.json`: the unsupported tuning values, synced and not synced (see "Magic numbers").
+  - The mod reads and writes `config.json` and `client.json` itself, with or without ConfigLib.
+  - At startup, `MagicNumbersLoader.MigrateLegacyFile` moves the files of older versions into the folder.
+    The old `dynamicwind-configlib.json` becomes `client.json`. If it is absent, `client.json` starts as a
+    copy of the old `dynamicwind.json`. The old `dynamicwind.json` then becomes `config.json`. Each class
+    ignores the keys of the other class, and the next store removes them.
+- **ConfigLib** (`Client/DynamicWindConfigLib.cs`):
+  - ConfigLib keeps one object and one file for each domain. The synced config registers under
+    `dynamicwind` with path `config.json`. The client config registers under `dynamicwind-client` with path
+    `client.json`. The GUI therefore shows two entries.
+  - ConfigLib and the mod both write each file. This is safe only because no file holds settings of the
+    other class. Older versions kept one class with both kinds of setting. A server write then replaced
+    the client values, so ConfigLib needed its own file. Do not put a client setting back into
+    `DynamicWindConfig`.
+  - ConfigLib reloads a file when it changes on disk. It raises a change event only for a value that
+    differs, so a write by the mod does not start a save loop.
+  - A multiplayer client saves only `"clientside"` settings, so it never writes server values into its
+    own `config.json`.
+  - The lang keys of the client domain carry an explicit prefix in `en.json`
+    (`dynamicwind-client:setting-<Name>`). `game:dynamicwind-client` holds the display name of that entry.
+- **Synced config** (`DynamicWindConfig`):
   - The config is server-authoritative and synced with protobuf.
   - The same class is the JSON config (`LoadModConfig`/`StoreModConfig`) and the network packet
     (`[ProtoContract(ImplicitFields=AllPublic)]`, public auto-properties).
@@ -979,19 +1003,43 @@ lets Harmony patches reach the field and config of their side.
   - All settings are **flat top-level scalars**, for example `MaxActiveCells` and not `Cells.MaxActive`.
     ConfigLib managed-config reflection sees only top-level scalar properties. It does not recurse into
     nested objects.
-  - Each setting needs a `setting-<PropertyName>` lang key in `assets/dynamicwind/lang/en.json`. Without it,
+  - Each synced setting needs a `setting-<PropertyName>` lang key in `assets/dynamicwind/lang/en.json`. Without it,
     the GUI shows the raw key.
   - `Validate()` clamps. Currently it clamps only `MaxActiveCells`, the one `[Range]` property.
   - Client edits never apply locally. The client sends `ConfigUpdateRequestPacket`. The server checks the
     `controlserver` privilege, applies, saves and broadcasts. The singleplayer host is privileged.
-  - **The surface is deliberately small**: 16 flat properties, almost all on/off toggles, plus
-    `MaxActiveCells`. Every numeric strength, rate, angle or threshold that this file names
+  - **The surface is deliberately small**: 11 synced flat properties and 5 client properties, almost all
+    on/off toggles, plus `MaxActiveCells`. Every numeric strength, rate, angle or threshold that this file names
     (`FrontWindStrength`, `AdvectionSpeed`, `OcclusionLightThreshold`, `CellRadiusMin/Max` and others) is a
-    constant at its point of use. Check the property list in `DynamicWindConfig.cs` before you assume that a
-    quantity is editable.
+    magic number (see "Magic numbers"), not config. Check the property list in `DynamicWindConfig.cs`
+    before you assume that a quantity is in the GUI.
   - `[Category]` is not free-form grouping. ConfigLib reflection special-cases only the literal strings
-    `"logarithmic"` and `"clientside"`. `"clientside"` skips the controlserver privilege check, for
-    client-only display toggles. Any other string is only a label.
+    `"logarithmic"` and `"clientside"`. `"clientside"` skips the controlserver privilege check. Every
+    `DynamicWindClientConfig` property carries it. Any other string is only a label.
+- **Magic numbers** (`Config/MagicNumbers.cs`, file `ModConfig/dynamicwind/magicnumbers.json`):
+  - Unsupported tuning values. ConfigLib never sees them. Line 1 of the file is a warning comment.
+  - The JSON is nested: `Shared`, `Server` and `Client` sections, each with one group per subsystem, for
+    example `Server.Spawn.SpawnDistanceBlocks`. The property initializers are the defaults.
+  - `MagicNumbersLoader.Load` writes the default file only if it is missing. It never writes a file that
+    exists, so the comment survives. If the file does not parse, the loader logs one error and uses all
+    defaults. A missing key keeps its default. An unknown key gets one warning.
+  - Every numeric property needs a `[MagicRange]`. `MagicNumbers.Validate` resets a value outside its range
+    to its default and does not clamp. A failed cross-field check (for example `CellRadiusMin <=
+    CellRadiusMax`) resets every value in that check. `MagicNumbersTests` checks that every number has a
+    range that holds its default.
+  - `MagicNumbers.Current` is one immutable snapshot, swapped with one volatile write. Code reads it through
+    expression-bodied static properties at the old constant name, for example
+    `private static double MinStrength => MagicNumbers.Current.Server.Cells.MinStrength;`.
+  - `Shared` holds every value that both sides must agree on: the deterministic `WindField`, thermal,
+    humidity, climate shift, weather coupling and sailboat model. The server sends it first on join
+    (`MagicNumbersPacket`, registered last on the channel). The client validates it and keeps its own
+    `Client` section. `Server` never goes over the network.
+  - `ApplyConfigToField` copies the jetstream values into the `WindField` instance fields. Tests set those
+    fields per instance.
+  - UI layout pixels, palette colors, persistence keys and structural constants (`ThermalCache.MaxEntries`,
+    `TerrainHeightGrid.TileSize`, `WindReference.Speed`, `SimIntervalMs`) stay `const` in code.
+  - To add a value, add a property with a default and a `[MagicRange]` to the right group, then read it
+    through a static property. A value that a `const` expression or an attribute uses must stay `const`.
 - **Graceful degrade:** every Harmony patch finds its target through `AccessTools`. If the target or a field
   is missing, the patch logs and does nothing. A game update therefore cannot crash the mod, and gameplay
   wind still works.
@@ -1102,9 +1150,10 @@ merge through pull requests.
   - It compiles chosen mod sources into the test assembly with `<Compile Include="..\DynamicWind\src\...">`.
     It does not reference the mod project.
   - The linked files are `AngleMath`, `EllipseGeometry`, `Vec2Math`, `WindReference`, `PressureCell`,
-    `WindField`, `SailboatWindMath`, `ThermalCache` and `PatchGuard`.
+    `WindField`, `SailboatWindMath`, `MagicNumbers`, `MagicNumbersJson`, `ThermalCache` and `PatchGuard`.
+    The project references the Newtonsoft.Json package for `MagicNumbersJson`.
   - Small stubs in `DynamicWind.Tests/Stubs/` replace the game API that those files touch (`Vec2d`,
-    `GameMath`, and empty `Network`/`TerrainSystem` types). Stubs must keep the real signatures.
+    `GameMath`, and an empty `Network` type). Stubs must keep the real signatures.
   - To test more code, link the file. If the file uses game types, move its pure part into its own file
     first, as `SailboatWindMath.cs` does for `SailboatWind` (a `partial` class).
   - Run `dotnet test DynamicWind.Tests`.

@@ -33,9 +33,9 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
 {
     #region Grid Setup
 
-    public const int Grid = 24;
+    public static int Grid => MagicNumbers.Current.Client.WindArrows.Grid;
 
-    private DynamicWindConfig? cfg;
+    private DynamicWindClientConfig? cfg;
     private ICoreClientAPI? capi;
     private WeatherSystemBase? weather;
     private MeshRef? quadModel;

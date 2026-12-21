@@ -1,5 +1,6 @@
 // Coarse terrain height window that the server sends to each client for orographic wind.
 
+using DynamicWind.Config;
 using System;
 using System.IO;
 using System.IO.Compression;
@@ -20,7 +21,7 @@ public sealed class TerrainHeightGrid
     /// <summary>The half-extent of the window in tiles (94 x 32 = 3008 blocks) around the center tile.</summary>
     public const int HalfExtentTiles = 94;
     /// <summary>The distance in blocks from the window center at which the server sends a new window.</summary>
-    public const double ResendDistance = 1000.0;
+    public static double ResendDistance => MagicNumbers.Current.Server.TerrainGrid.ResendDistance;
 
     public readonly int OriginTileX;
     public readonly int OriginTileZ;

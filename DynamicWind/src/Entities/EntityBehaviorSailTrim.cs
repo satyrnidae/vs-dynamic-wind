@@ -54,14 +54,15 @@ public class EntityBehaviorSailTrim : EntityBehavior
     public const string BillowAnimCode = "billowsail";
     private const float BillowMaxFrame = 99f;
 
-    private const float BillowEaseRatePerSec = 1.5f;
+    private static float BillowEaseRatePerSec => MagicNumbers.Current.Shared.Sailboat.BillowEaseRatePerSec;
 
-    private const float SailboatTrimStepDeg = 1.0f;
+    private static float SailboatTrimStepDeg => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg;
     // A selection box fires about once every six frames.
-    private const float SailboatSelectionBoxTrimStepDeg = SailboatTrimStepDeg * 6;
+    private static float SailboatSelectionBoxTrimStepDeg => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg * MagicNumbers.Current.Shared.Sailboat.SelectionBoxTrimStepMult;
 
     // Selection box input and keyboard input share this rate, so the trim speed is the same for both input methods.
-    private const float SailboatTrimRateDegPerSec = SailboatTrimStepDeg * 30f; // 30 deg per second.
+    // 30 deg per second.
+    private static float SailboatTrimRateDegPerSec => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg * MagicNumbers.Current.Shared.Sailboat.TrimRateMult;
 
     private bool warnedMissing;
 
@@ -186,7 +187,7 @@ public class EntityBehaviorSailTrim : EntityBehavior
     /// is zero when the sail is furled, because vanilla adds no sail force at <c>sailPosition == 0</c>. It is
     /// also zero when the legacy heading model is active, because no angle mult exists to read.
     /// </summary>
-    private const float BillowMaxMult = 0.45f;
+    private static float BillowMaxMult => MagicNumbers.Current.Shared.Sailboat.BillowMaxMult;
 
     private void UpdateBillow(float dt)
     {

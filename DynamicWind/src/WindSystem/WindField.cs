@@ -1,5 +1,6 @@
 // Deterministic wind field. The server and the client evaluate it from the same synced state.
 
+using DynamicWind.Config;
 using System;
 using System.Collections.Generic;
 using DynamicWind.Network;
@@ -22,17 +23,20 @@ public class WindField
 {
     #region Jetstream & Circulation Parameters
 
-    public double BaseStrength = 0.7;
+    // The initial values come from the magic numbers. DynamicWindModCommon.ApplyConfigToField sets them again
+    // after the magic numbers load or the shared section arrives from the server. Tests set them directly.
+
+    public double BaseStrength = MagicNumbers.Current.Shared.Jetstream.BaseStrength;
     /// <summary>The maximum meander of the base jetstream angle, in radians.</summary>
-    public double MeanderAmplitude = 0.9;
+    public double MeanderAmplitude = MagicNumbers.Current.Shared.Jetstream.MeanderAmplitude;
     /// <summary>The frequency multiplier for the jetstream meander in space and time. A higher value makes the
     /// bearing change over shorter N/S distances and faster in time.</summary>
-    public double MeanderFrequency = 2.0;
+    public double MeanderFrequency = MagicNumbers.Current.Shared.Jetstream.MeanderFrequency;
     /// <summary>The inflow and outflow tilt of the cyclonic circulation, in radians (about 20 deg).</summary>
-    public double CyclonicInflowAngle = 0.35;
+    public double CyclonicInflowAngle = MagicNumbers.Current.Shared.Jetstream.CyclonicInflowAngle;
     /// <summary>The multiplier on the induced circulation of each pressure cell (tangential and radial flow).
     /// A value above 1 makes the wind swirl more strongly around lows and highs.</summary>
-    public double CirculationStrength = 2.5;
+    public double CirculationStrength = MagicNumbers.Current.Shared.Jetstream.CirculationStrength;
 
     /// <summary>
     /// The seasonal north/south bias of the base jetstream, in [-1, 1]. A positive value tilts the westerly
@@ -46,7 +50,7 @@ public class WindField
 
     /// <summary>The amplitude of the slow jet streak speed noise. The baseline jetstream speed is multiplied by
     /// 1 +/- this value, which gives faster and slower streaks that move over space and time. 0 means none.</summary>
-    public double JetNoiseAmplitude = 0.3;
+    public double JetNoiseAmplitude = MagicNumbers.Current.Shared.Jetstream.JetNoiseAmplitude;
 
     #endregion
 
@@ -99,12 +103,12 @@ public class WindField
     public Func<double, double, double, double>? TerrainHumidityFunc;
 
     /// <summary>The strength of the down-gradient pressure flow (from high to low) in the wind.</summary>
-    private const double GradientWindScale = 150.0;
+    private static double GradientWindScale => MagicNumbers.Current.Shared.WindField.GradientWindScale;
 
     // Strengths of the humidity terms (see HumidityAt).
-    private const double HumidityWaterProximityStrength = 0.25;
-    private const double HumidityPressureStrength = 0.15;
-    private const double HumidityNoiseAmplitude = 0.1;
+    private static double HumidityWaterProximityStrength => MagicNumbers.Current.Shared.Humidity.WaterProximityStrength;
+    private static double HumidityPressureStrength => MagicNumbers.Current.Shared.Humidity.PressureStrength;
+    private static double HumidityNoiseAmplitude => MagicNumbers.Current.Shared.Humidity.NoiseAmplitude;
 
     #endregion
 
@@ -112,11 +116,14 @@ public class WindField
 
     // Orographic (terrain) interaction.
     public bool OrographicEnabled;
-    private const double OroSlowdown = 0.5;   // The windward speed loss when the wind climbs into terrain (0..1).
-    private const double OroDeflection = 1.0; // How strongly the flow curves around obstacles.
-    private const double OroWake = 0.5;       // The lee speed loss in the shadow of a hill (0..1).
+    // The windward speed loss when the wind climbs into terrain (0..1).
+    private static double OroSlowdown => MagicNumbers.Current.Shared.Orographic.OroSlowdown;
+    // How strongly the flow curves around obstacles.
+    private static double OroDeflection => MagicNumbers.Current.Shared.Orographic.OroDeflection;
+    // The lee speed loss in the shadow of a hill (0..1).
+    private static double OroWake => MagicNumbers.Current.Shared.Orographic.OroWake;
     // Below this terrain height in blocks, orographic effects do not apply.
-    private const double OroHeightThreshold = 130;
+    private static double OroHeightThreshold => MagicNumbers.Current.Shared.Orographic.OroHeightThreshold;
 
     #endregion
 
@@ -127,7 +134,7 @@ public class WindField
     public double SeaLevel = 110;
     public double WorldHeight = 256;
     /// <summary>The fractional pressure drop at the build ceiling (0.5 = -50%), toward low (+).</summary>
-    public const double AltitudeMaxDrop = 0.5;
+    public static double AltitudeMaxDrop => MagicNumbers.Current.Shared.WindField.AltitudeMaxDrop;
 
     #endregion
 
@@ -153,7 +160,7 @@ public class WindField
     /// <summary>The Z step for the numeric derivative of <see cref="LatitudeFunc"/> in
     /// <see cref="PolewardZSign"/>. The real latitude curve is piecewise linear, so any small step away from
     /// an exact fold point (a pole or an equator) gives the correct local slope.</summary>
-    private const double LatitudeSampleDist = 8.0;
+    private static double LatitudeSampleDist => MagicNumbers.Current.Shared.WindField.LatitudeSampleDist;
 
     /// <summary>
     /// Returns +1 if the local poleward direction at world Z <paramref name="z"/> is +Z, or -1 otherwise.
@@ -180,13 +187,13 @@ public class WindField
     /// open-wave system. <see cref="FrontRegimeBiasAt"/> and
     /// <see cref="DynamicWind.PressureSystem.FrontComputer"/> both use it, so they agree on the threshold.
     /// For this regime, FrontComputer draws one stationary front toward the nearest neighbor.</summary>
-    public const double StationarySpeed = 60.0;
+    public static double StationarySpeed => MagicNumbers.Current.Shared.WindField.StationarySpeed;
 
     /// <summary>The tilt in radians of the warm and cold front bias angles of a moving low, off the pure travel
     /// axis toward the real-world side of each front. <see cref="MovingFrontAngles"/> uses it, and so do the
     /// front lines of <see cref="DynamicWind.PressureSystem.FrontComputer"/> and the weather intensity bias.
     /// The weather therefore always lines up with the drawn fronts.</summary>
-    public const double WaveFrontTiltAngle = 20.0 * Math.PI / 180.0;
+    public static double WaveFrontTiltAngle => MagicNumbers.Current.Shared.WindField.WaveFrontTiltAngleDeg * Math.PI / 180.0;
 
     /// <summary>Returns the leading (warm) and trailing (cold) bias angles of a moving open-wave low (see
     /// <see cref="WaveFrontTiltAngle"/>). This method is the single source for the split.
@@ -211,10 +218,10 @@ public class WindField
 
     /// <summary>A cell with a falloff weight below this value at a position adds nothing there, so the loop skips
     /// it.</summary>
-    private const double FalloffCutoff = 1e-4;
+    private static double FalloffCutoff => MagicNumbers.Current.Shared.WindField.FalloffCutoff;
 
-    private const double GradSampleDist = 48.0;
-    private const double GradMaxWind = 1.5;
+    private static double GradSampleDist => MagicNumbers.Current.Shared.WindField.GradSampleDist;
+    private static double GradMaxWind => MagicNumbers.Current.Shared.WindField.GradMaxWind;
 
     // Sea breeze. The sample distance is wider than for the pressure gradient. The thermal contrast of a
     // coastline is a feature at terrain scale, and a 48-block probe pair covers too little of it to read the
@@ -222,9 +229,9 @@ public class WindField
     // TerrainThermal.Amplitude) into wind units. A typical coast has the full contrast over a few hundred
     // blocks, about 0.005 per block. A strong shoreline breeze then lands near the cap, and ordinary terrain
     // stays below it.
-    private const double SeaBreezeSampleDist = 96.0;
-    private const double SeaBreezeGain = 150.0;
-    private const double SeaBreezeMaxWind = 1.0;
+    private static double SeaBreezeSampleDist => MagicNumbers.Current.Shared.WindField.SeaBreezeSampleDist;
+    private static double SeaBreezeGain => MagicNumbers.Current.Shared.WindField.SeaBreezeGain;
+    private static double SeaBreezeMaxWind => MagicNumbers.Current.Shared.WindField.SeaBreezeMaxWind;
 
     // Directional steering. The rotation of a pressure cell must keep bending the direction of the ambient wind
     // far beyond the narrower range where it still adds real speed. Real large-scale steering flow around a
@@ -233,15 +240,21 @@ public class WindField
     // the speed push below. The steering therefore never adds speed by itself. It only turns the speed that
     // the rest of the field produced.
     // A value below 1 makes the steering falloff wider than the speed falloff (exp(-norm2 * factor)).
-    private const double DirectionalFalloffFactor = 0.2;
+    private static double DirectionalFalloffFactor => MagicNumbers.Current.Shared.WindField.DirectionalFalloffFactor;
     // This value converts the weighted influence into a bearing blend fraction.
-    private const double DirectionalSteeringStrength = 1.2;
-    private const double MaxDirectionalBlend = 0.6;         // The cap on how far one cell pass can pull the bearing.
-    private const double OroGradDist = 24.0;   // The sample spacing of the terrain gradient.
-    private const double OroSlopeSens = 3.0;   // Converts the slope (blocks per block) into a climb factor.
-    private const double OroWakeProbe = 48.0;  // How far upwind to look for a sheltering rise.
-    private const double OroWakeMinRise = 8.0; // The minimum height difference of upwind terrain that counts.
-    private const double OroWakeScale = 40.0;  // A rise of this height or more gives the full wake.
+    private static double DirectionalSteeringStrength => MagicNumbers.Current.Shared.WindField.DirectionalSteeringStrength;
+    // The cap on how far one cell pass can pull the bearing.
+    private static double MaxDirectionalBlend => MagicNumbers.Current.Shared.WindField.MaxDirectionalBlend;
+    // The sample spacing of the terrain gradient.
+    private static double OroGradDist => MagicNumbers.Current.Shared.Orographic.OroGradDist;
+    // Converts the slope (blocks per block) into a climb factor.
+    private static double OroSlopeSens => MagicNumbers.Current.Shared.Orographic.OroSlopeSens;
+    // How far upwind to look for a sheltering rise.
+    private static double OroWakeProbe => MagicNumbers.Current.Shared.Orographic.OroWakeProbe;
+    // The minimum height difference of upwind terrain that counts.
+    private static double OroWakeMinRise => MagicNumbers.Current.Shared.Orographic.OroWakeMinRise;
+    // A rise of this height or more gives the full wake.
+    private static double OroWakeScale => MagicNumbers.Current.Shared.Orographic.OroWakeScale;
 
     // EllipseGeometry.Norm2, Radial and RadiusToward hold the elliptical footprint math (falloff and gradient
     // samples on the along-stream and cross-stream axes of a cell). WindFieldSimulation uses the same code.
@@ -259,8 +272,9 @@ public class WindField
     /// </summary>
     public double JetStreak(double x, double z, double totalHours)
     {
-        double sx = Math.Sin(x * 0.0006 + totalHours * 0.008);
-        double sz = Math.Sin(z * 0.0006 + totalHours * 0.006);
+        MagicNumbers.JetstreamGroup jet = MagicNumbers.Current.Shared.Jetstream;
+        double sx = Math.Sin(x * jet.JetNoiseFreq + totalHours * jet.JetNoiseTimeFreqX);
+        double sz = Math.Sin(z * jet.JetNoiseFreq + totalHours * jet.JetNoiseTimeFreqZ);
         return 1.0 + JetNoiseAmplitude * sx * sz;
     }
 
@@ -272,9 +286,10 @@ public class WindField
     /// </summary>
     public static double Meander(double x, double z, double totalHours, double freq)
     {
-        double a = Math.Sin(x * 0.0005 * freq + totalHours * 0.012 * freq);
-        double b = Math.Sin(z * 0.0009 * freq - totalHours * 0.020 * freq);
-        double c = Math.Sin((x + z) * 0.0004 * freq + totalHours * 0.010 * freq);
+        MagicNumbers.JetstreamGroup jet = MagicNumbers.Current.Shared.Jetstream;
+        double a = Math.Sin(x * jet.MeanderFreqX * freq + totalHours * jet.MeanderTimeFreqX * freq);
+        double b = Math.Sin(z * jet.MeanderFreqZ * freq - totalHours * jet.MeanderTimeFreqZ * freq);
+        double c = Math.Sin((x + z) * jet.MeanderFreqDiagonal * freq + totalHours * jet.MeanderTimeFreqDiagonal * freq);
         return (a + b + c) / 3.0;
     }
 
@@ -460,7 +475,7 @@ public class WindField
         if (includeTerrainGradient && TerrainTempFunc != null)
         {
             double d = SeaBreezeSampleDist;
-            double inv = 1.0 / (2 * d * TerrainSystem.TerrainThermal.Amplitude);
+            double inv = 1.0 / (2 * d * MagicNumbers.Current.Shared.Thermal.Amplitude);
             double tgx = (TerrainTempFunc(x + d, z, totalHours) - TerrainTempFunc(x - d, z, totalHours)) * inv;
             double tgz = (TerrainTempFunc(x, z + d, totalHours) - TerrainTempFunc(x, z - d, totalHours)) * inv;
             double bwx = SeaBreezeGain * tgx;
@@ -657,7 +672,7 @@ public class WindField
     }
 
     /// <summary>The symmetric limit for signed pressure where a consumer needs a bounded value.</summary>
-    public const double PressureClamp = 1.5;
+    public static double PressureClamp => MagicNumbers.Current.Shared.WindField.PressureClamp;
 
     /// <summary>Clamps the signed pressure to [-<see cref="PressureClamp"/>, +<see cref="PressureClamp"/>].</summary>
     public static double ClampPressure(double p) => Math.Clamp(p, -PressureClamp, PressureClamp);
@@ -667,7 +682,7 @@ public class WindField
     /// two front axes. A plain sign test there switched the weather intensity multiplier abruptly at that
     /// line, which read as an unrealistically sharp jump between stormy and calm weather. <c>Math.Tanh</c>
     /// over this width splits the weight gradually.</summary>
-    private const double RegimeBlendWidthFactor = 0.6;
+    private static double RegimeBlendWidthFactor => MagicNumbers.Current.Shared.WindField.RegimeBlendWidthFactor;
 
     /// <summary>See <see cref="FrontRegimeBias"/>. Real fronts trail a low, so highs contribute nothing.</summary>
     public FrontRegimeBias FrontRegimeBiasAt(double x, double z, double totalHours)
@@ -754,9 +769,9 @@ public class WindField
     // orographic constants above (named, tuned by feel). A flood search for each block would cost far too
     // much on the same hot path as WindAt. If any point of a ring has water, the water counts as found at
     // that radius. Closer rings dominate the falloff below.
-    private static readonly double[] WaterProximityRadii = { 32.0, 96.0, 200.0 };
-    private static readonly double[] WaterProximityWeights = { 1.0, 0.6, 0.3 };
-    private const int WaterProximitySamplesPerRing = 8;
+    private static double[] WaterProximityRadii => MagicNumbers.Current.Shared.Humidity.WaterProximityRadii;
+    private static double[] WaterProximityWeights => MagicNumbers.Current.Shared.Humidity.WaterProximityWeights;
+    private static int WaterProximitySamplesPerRing => MagicNumbers.Current.Shared.Humidity.WaterProximitySamplesPerRing;
 
     /// <summary>
     /// Returns the "closeness to open water" in 0..1 at (x, z). It samples the connected
@@ -789,9 +804,9 @@ public class WindField
 
     // Salt for the fine noise term. The offsets keep the Meander call of HumidityAt from correlating 1:1 with
     // the Meander(x, z, totalHours, MeanderFrequency) call of the jetstream.
-    private const double HumidityNoiseSpatialSalt = 1.7;
-    private const double HumidityNoiseTimeSalt = 0.35;
-    private const double HumidityNoiseFreq = 1.3;
+    private static double HumidityNoiseSpatialSalt => MagicNumbers.Current.Shared.Humidity.NoiseSpatialSalt;
+    private static double HumidityNoiseTimeSalt => MagicNumbers.Current.Shared.Humidity.NoiseTimeSalt;
+    private static double HumidityNoiseFreq => MagicNumbers.Current.Shared.Humidity.NoiseFreq;
 
     /// <summary>
     /// Returns the humidity at (x, z, totalHours) in [0, 1]. It is the sum of four terms:

@@ -17,7 +17,10 @@ public static class DynamicWindRuntime
     public static DynamicWindConfig? ServerConfig;
 
     public static WindField? ClientField;
-    public static DynamicWindConfig? ClientConfig;
+    /// <summary>The client copy of the synced settings. In multiplayer, the server values replace it.</summary>
+    public static DynamicWindConfig? ClientSyncedConfig;
+    /// <summary>The settings of the local player. They never go over the network.</summary>
+    public static DynamicWindClientConfig? ClientConfig;
 
     /// <summary>The client mod system instance. Client-only callers, for example
     /// <see cref="Client.MapLayers.WindArrowMapLayer"/>, use it to call
@@ -28,5 +31,5 @@ public static class DynamicWindRuntime
         => side == EnumAppSide.Server ? ServerField : ClientField;
 
     public static DynamicWindConfig? ConfigFor(EnumAppSide side)
-        => side == EnumAppSide.Server ? ServerConfig : ClientConfig;
+        => side == EnumAppSide.Server ? ServerConfig : ClientSyncedConfig;
 }

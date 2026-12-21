@@ -24,7 +24,6 @@ namespace DynamicWind;
 public abstract class DynamicWindModCommon : ModSystem
 {
     public const string Domain = "dynamicwind";
-    public const string ConfigFileName = "dynamicwind.json";
     public const string ChannelName = "dynamicwind";
 
     protected ICoreAPI Api { get; private set; } = null!;
@@ -37,20 +36,20 @@ public abstract class DynamicWindModCommon : ModSystem
     // fronts light gusts. Stationary fronts stay comparatively calm. This is the same regime split as the
     // precipitation weighting of WeatherCoupling. It multiplies only the front-driven excess wind (see
     // ComputeWindSpeed) and never the vanilla baseline.
-    private const double OccludedWindMult = 1.6;
-    private const double ColdWindMult = 1.3;
-    private const double WarmWindMult = 0.6;
-    private const double StationaryWindMult = 0.3;
+    private static MagicNumbers.ClimateGroup Climate => MagicNumbers.Current.Shared.Climate;
+    private static double OccludedWindMult => Climate.OccludedWindMult;
+    private static double ColdWindMult => Climate.ColdWindMult;
+    private static double WarmWindMult => Climate.WarmWindMult;
+    private static double StationaryWindMult => Climate.StationaryWindMult;
 
-    // These were DynamicWindConfig settings and are now fixed constants (see the class remarks of DynamicWindConfig).
-    private const double FrontWindStrength = 0.4;
-    private const float FrontTemperatureMax = 3.0f;
-    private const float ThermalTemperatureMax = 1.0f;
-    private const float HumidityRainfallBlendWeight = 0.7f;
-    private const double OcclusionLightThreshold = 10.0;
-    private const double OcclusionSharpness = 3.0;
-    private const double OcclusionMinFactor = 0.0;
-    private const float SeasonalBiasMaxAngleDeg = 60f;
+    // These values come from ModConfig/dynamicwind/magicnumbers.json (see MagicNumbers).
+    private static double FrontWindStrength => Climate.FrontWindStrength;
+    private static float FrontTemperatureMax => Climate.FrontTemperatureMax;
+    private static float ThermalTemperatureMax => Climate.ThermalTemperatureMax;
+    private static float HumidityRainfallBlendWeight => MagicNumbers.Current.Shared.Humidity.RainfallBlendWeight;
+    private static double OcclusionLightThreshold => Climate.OcclusionLightThreshold;
+    private static double OcclusionSharpness => Climate.OcclusionSharpness;
+    private static double OcclusionMinFactor => Climate.OcclusionMinFactor;
 
     public override bool ShouldLoad(EnumAppSide side) => false;
 
@@ -63,6 +62,13 @@ public abstract class DynamicWindModCommon : ModSystem
     public override void Start(ICoreAPI api)
     {
         Api = api;
+        // The old ConfigLib file held the real client settings, so it goes first. Without ConfigLib, the old
+        // config file was the only copy, so the client file starts as a copy of it. The old config file then
+        // becomes the synced config. Each class ignores the keys of the other one.
+        MagicNumbersLoader.MigrateLegacyFile(ConfigPaths.LegacyConfigLib, ConfigPaths.ClientConfig, Mod.Logger);
+        MagicNumbersLoader.MigrateLegacyFile(ConfigPaths.LegacyConfig, ConfigPaths.ClientConfig, Mod.Logger, copy: true);
+        MagicNumbersLoader.MigrateLegacyFile(ConfigPaths.LegacyConfig, ConfigPaths.Config, Mod.Logger);
+        MagicNumbers.Current = MagicNumbersLoader.Load(Mod.Logger);
         LoadConfig(api);
         ApplyConfigToField();
         roomRegistry = api.ModLoader.GetModSystem<RoomRegistry>();
@@ -74,14 +80,15 @@ public abstract class DynamicWindModCommon : ModSystem
             .RegisterMessageType(typeof(DynamicWindConfig))
             .RegisterMessageType(typeof(WindFieldState))
             .RegisterMessageType(typeof(ConfigUpdateRequestPacket))
-            .RegisterMessageType(typeof(TerrainGridPacket));
+            .RegisterMessageType(typeof(TerrainGridPacket))
+            .RegisterMessageType(typeof(MagicNumbersPacket));
     }
 
     protected void LoadConfig(ICoreAPI api)
     {
         try
         {
-            Config = api.LoadModConfig<DynamicWindConfig>(ConfigFileName) ?? new DynamicWindConfig();
+            Config = api.LoadModConfig<DynamicWindConfig>(ConfigPaths.Config) ?? new DynamicWindConfig();
         }
         catch (Exception e)
         {
@@ -89,7 +96,7 @@ public abstract class DynamicWindModCommon : ModSystem
             Config = new DynamicWindConfig();
         }
         Config.Validate();
-        try { api.StoreModConfig(Config, ConfigFileName); }
+        try { api.StoreModConfig(Config, ConfigPaths.Config); }
         catch (Exception e) { Mod.Logger.Warning("[dynamicwind] Failed to store config: {0}", e); }
     }
 
@@ -129,11 +136,19 @@ public abstract class DynamicWindModCommon : ModSystem
             : (z < Field.MapCenterZ ? 1.0 : -1.0);
     }
 
-    /// <summary>Copies the scalar field parameters from the config into the shared WindField. The cells do not
-    /// change.</summary>
+    /// <summary>Copies the scalar field parameters from the config and from
+    /// <see cref="MagicNumbers.Current"/> into the shared WindField. The cells do not change. Call it again
+    /// after the shared magic numbers change.</summary>
     public void ApplyConfigToField()
     {
-        Field.SeasonalBiasMaxAngle = Config.SeasonalBias ? SeasonalBiasMaxAngleDeg * GameMath.DEG2RAD : 0.0;
+        MagicNumbers.JetstreamGroup jet = MagicNumbers.Current.Shared.Jetstream;
+        Field.BaseStrength = jet.BaseStrength;
+        Field.MeanderAmplitude = jet.MeanderAmplitude;
+        Field.MeanderFrequency = jet.MeanderFrequency;
+        Field.CyclonicInflowAngle = jet.CyclonicInflowAngle;
+        Field.CirculationStrength = jet.CirculationStrength;
+        Field.JetNoiseAmplitude = jet.JetNoiseAmplitude;
+        Field.SeasonalBiasMaxAngle = Config.SeasonalBias ? jet.SeasonalBiasMaxAngleDeg * GameMath.DEG2RAD : 0.0;
         Field.OrographicEnabled = Config.OrographicEnabled;
     }
 

@@ -42,22 +42,26 @@ public class WindFieldSimulation
     // and expires below MinStrength. The decay rate therefore gives a natural lifespan of about 150 to 280 h.
     // That covers the 95 to 190 h that a cell needs to advect in from SpawnDistanceBlocks. A faster decay
     // makes systems fade before they reach a player.
-    private const double DispersalSpreadPerHour = 36.0;  // The radius growth in blocks per hour.
-    private const double DispersalDecayPerHour = 0.015;  // The e-folding rate of the strength.
-    private const double BernoulliPerHour = 0.15;        // The strength push per (speed-1) per hour at strength 1.
-    private const double MaxStrength = 3.0;
-    private const double MinStrength = 0.04;             // Below this strength, a cell has dispersed.
-    private const double MaxRadius = 80000.0;
+    // The radius growth in blocks per hour.
+    private static double DispersalSpreadPerHour => MagicNumbers.Current.Server.Cells.DispersalSpreadPerHour;
+    // The e-folding rate of the strength.
+    private static double DispersalDecayPerHour => MagicNumbers.Current.Server.Cells.DispersalDecayPerHour;
+    // The strength push per (speed-1) per hour at strength 1.
+    private static double BernoulliPerHour => MagicNumbers.Current.Server.Cells.BernoulliPerHour;
+    private static double MaxStrength => MagicNumbers.Current.Server.Cells.MaxStrength;
+    // Below this strength, a cell has dispersed.
+    private static double MinStrength => MagicNumbers.Current.Server.Cells.MinStrength;
+    private static double MaxRadius => MagicNumbers.Current.Server.Cells.MaxRadius;
     // A cell despawns when it is farther than this distance plus its own radius from every online player.
-    private const double DespawnMargin = 30000.0;
+    private static double DespawnMargin => MagicNumbers.Current.Server.Spawn.DespawnMargin;
 
-    // These were DynamicWindConfig settings and are now fixed constants (see the DynamicWindConfig remarks).
-    private const float LowSpawnRatePerDay = 1.5f;
-    private const float HighSpawnRatePerDay = 1.0f;
-    private const float CellRadiusMin = 15000f;
-    private const float CellRadiusMax = 30000f;
-    private const float WeatherPressureCoupling = 0.3f;
-    private const float AdvectionSpeed = 400f;
+    // These were DynamicWindConfig settings. They now come from magicnumbers.json (see MagicNumbers).
+    private static float LowSpawnRatePerDay => MagicNumbers.Current.Server.Spawn.LowSpawnRatePerDay;
+    private static float HighSpawnRatePerDay => MagicNumbers.Current.Server.Spawn.HighSpawnRatePerDay;
+    private static float CellRadiusMin => MagicNumbers.Current.Server.Cells.CellRadiusMin;
+    private static float CellRadiusMax => MagicNumbers.Current.Server.Cells.CellRadiusMax;
+    private static float WeatherPressureCoupling => MagicNumbers.Current.Server.Cells.WeatherPressureCoupling;
+    private static float AdvectionSpeed => MagicNumbers.Current.Server.Cells.AdvectionSpeed;
 
     #endregion
 
@@ -67,38 +71,44 @@ public class WindFieldSimulation
     // eases its own velocity toward that target exponentially. This gives real inertia. A cell therefore
     // responds to nearby circulation and the base jetstream over several hours and does not jump to a new
     // velocity in one tick.
-    private const double VelocityEaseRatePerHour = 0.15;
+    private static double VelocityEaseRatePerHour => MagicNumbers.Current.Server.Cells.VelocityEaseRatePerHour;
 
     // Air mass movement bias. The AirMassTemp of a cell rotates its target advection bearing toward the pole
     // (warm) or the equator (cold). The shape is the same as the tilt of the base jetstream angle by
     // WindField.SeasonalBiasZ. "Poleward" and "equatorward" therefore stay relative to the local flow and are
     // not a flat push along the Z axis. See AirMassBiasedAngle.
-    private const double AirMassTempMoveBiasMaxAngle = 25.0 * Math.PI / 180.0; // About 25 deg at |AirMassTemp| = 1.
+    // About 25 deg at |AirMassTemp| = 1.
+    private static double AirMassTempMoveBiasMaxAngle => MagicNumbers.Current.Server.Cells.AirMassTempMoveBiasMaxAngleDeg * Math.PI / 180.0;
 
     // Ellipse shape. The along-stream (minor) axis grows slower than the cross-stream (major) axis, so cells
     // become more eccentric as they age. A cell is already slightly elliptical at spawn and not a perfect
     // circle.
-    private const double MinorDispersalFactor = 0.4;  // The growth rate of the minor axis as a fraction of the major.
-    private const double SpawnMinorRatioMin = 0.75;   // The minor/major ratio at spawn is 85% +/- 10%.
-    private const double SpawnMinorRatioMax = 0.95;
+    // The growth rate of the minor axis as a fraction of the major.
+    private static double MinorDispersalFactor => MagicNumbers.Current.Server.Cells.MinorDispersalFactor;
+    // The minor/major ratio at spawn is 85% +/- 10%.
+    private static double SpawnMinorRatioMin => MagicNumbers.Current.Server.Spawn.SpawnMinorRatioMin;
+    private static double SpawnMinorRatioMax => MagicNumbers.Current.Server.Spawn.SpawnMinorRatioMax;
 
     // Spawn ranges, each [min, max). The lifetime is a hard cap past the lifespan from decay (see
     // DispersalDecayPerHour), so decay ends most cells. Highs spawn as strong as lows. A weak high decays
     // below the marker and front threshold before it reaches the populated area. A strength range of 0.4 to
     // 2.6 gives a 6.5x spread against MaxStrength, so weak and intense systems feel different.
-    private const double SpawnAdvectSpeedMin = 300.0;    // Blocks per hour, scaled by BaseStrength.
-    private const double SpawnAdvectSpeedMax = 600.0;
-    private const double SpawnAdvectMinBaseStrength = 0.2;
-    private const double LowLifetimeHoursMin = 100.0;
-    private const double LowLifetimeHoursMax = 200.0;
-    private const double HighLifetimeHoursMin = 150.0;
-    private const double HighLifetimeHoursMax = 300.0;
-    private const double SpawnStrengthMin = 0.4;         // |strength|. Highs take the negative value.
-    private const double SpawnStrengthMax = 2.6;
+    // Blocks per hour, scaled by BaseStrength.
+    private static double SpawnAdvectSpeedMin => MagicNumbers.Current.Server.Spawn.SpawnAdvectSpeedMin;
+    private static double SpawnAdvectSpeedMax => MagicNumbers.Current.Server.Spawn.SpawnAdvectSpeedMax;
+    private static double SpawnAdvectMinBaseStrength => MagicNumbers.Current.Server.Spawn.SpawnAdvectMinBaseStrength;
+    private static double LowLifetimeHoursMin => MagicNumbers.Current.Server.Spawn.LowLifetimeHoursMin;
+    private static double LowLifetimeHoursMax => MagicNumbers.Current.Server.Spawn.LowLifetimeHoursMax;
+    private static double HighLifetimeHoursMin => MagicNumbers.Current.Server.Spawn.HighLifetimeHoursMin;
+    private static double HighLifetimeHoursMax => MagicNumbers.Current.Server.Spawn.HighLifetimeHoursMax;
+    // |strength|. Highs take the negative value.
+    private static double SpawnStrengthMin => MagicNumbers.Current.Server.Spawn.SpawnStrengthMin;
+    private static double SpawnStrengthMax => MagicNumbers.Current.Server.Spawn.SpawnStrengthMax;
 
-    private const double OrientationEaseRate = 0.4;   // The exponential approach rate per hour to the velocity bearing.
+    // The exponential approach rate per hour to the velocity bearing.
+    private static double OrientationEaseRate => MagicNumbers.Current.Server.Cells.OrientationEaseRate;
     // Below this speed in blocks per hour, the orientation stays fixed.
-    private const double MinSpeedForOrientation = 10.0;
+    private static double MinSpeedForOrientation => MagicNumbers.Current.Server.Cells.MinSpeedForOrientation;
 
     #endregion
 
@@ -106,7 +116,7 @@ public class WindFieldSimulation
 
     // Storm likelihood. It builds slowly over the life of a low, as its fronts sharpen with the maturity of
     // the system. It then drops at occlusion (see ApplyOcclusion), as the storm weakens.
-    private const double StormLikelihoodGrowthPerHour = 0.04;
+    private static double StormLikelihoodGrowthPerHour => MagicNumbers.Current.Server.Cells.StormLikelihoodGrowthPerHour;
 
     // Front reach. The cold (equatorward) and warm (poleward) front sides of each low carry their own radial
     // reach multiplier (PressureCell.ColdFrontReach and WarmFrontReach). Both grow every hour. At the base
@@ -114,9 +124,9 @@ public class WindFieldSimulation
     // The two sides therefore move and expand at different rates and do not form one symmetric contour.
     // DeltaTSlowdownScale in ApplyOcclusion also changes the base rate of each side. A similar air mass ahead
     // offers little resistance, so the front advances near its base rate. A very different air mass slows it.
-    private const double ColdReachGrowthPerHour = 0.08;
-    private const double WarmReachGrowthPerHour = 0.02;
-    private const double MaxFrontReach = 3.0;
+    private static double ColdReachGrowthPerHour => MagicNumbers.Current.Server.Fronts.ColdReachGrowthPerHour;
+    private static double WarmReachGrowthPerHour => MagicNumbers.Current.Server.Fronts.WarmReachGrowthPerHour;
+    private static double MaxFrontReach => MagicNumbers.Current.Server.Fronts.MaxFrontReach;
 
     // Occlusion. The faster cold front of one low catches another pressure cell (low or high) on its
     // equatorward side. This is a real two-cell event, not a fixed ratio against its own warm front and not
@@ -126,14 +136,21 @@ public class WindFieldSimulation
     // The growth rate on a side scales with |delta AirMassTemp| to the cell on that side. A small delta
     // (similar air masses) barely slows the base rate. A large delta (very different air masses) slows it
     // much more. See DeltaTSlowdownScale.
-    private const float OcclusionCatchMinReach = 1.15f;
-    private const double OcclusionCatchRadiusFactor = 0.6;       // Catch distance <= this x reach x own radius + ...
-    private const double OcclusionCatchTargetRadiusFactor = 0.3; // ... this x the radius of the caught cell.
-    private const float OcclusionNeighbourMinStrength = 0.15f;   // Weaker cells are not catch or reach targets.
-    private const double DeltaTSlowdownScale = 1.5;               // growth / (1 + this x |delta AirMassTemp|).
-    private const double OccludedVisualHours = 8.0;      // How long the cell renders the occluded symbol.
-    private const double OcclusionDeathSpeedup = 0.4;    // Occlusion cuts the remaining lifetime to this fraction.
-    private const float OcclusionAftermathStormLikelihood = 0.1f; // Storms drop hard after occlusion.
+    private static float OcclusionCatchMinReach => MagicNumbers.Current.Server.Fronts.OcclusionCatchMinReach;
+    // Catch distance <= this x reach x own radius + ...
+    private static double OcclusionCatchRadiusFactor => MagicNumbers.Current.Server.Fronts.OcclusionCatchRadiusFactor;
+    // ... this x the radius of the caught cell.
+    private static double OcclusionCatchTargetRadiusFactor => MagicNumbers.Current.Server.Fronts.OcclusionCatchTargetRadiusFactor;
+    // Weaker cells are not catch or reach targets.
+    private static float OcclusionNeighbourMinStrength => MagicNumbers.Current.Server.Fronts.OcclusionNeighbourMinStrength;
+    // growth / (1 + this x |delta AirMassTemp|).
+    private static double DeltaTSlowdownScale => MagicNumbers.Current.Server.Fronts.DeltaTSlowdownScale;
+    // How long the cell renders the occluded symbol.
+    private static double OccludedVisualHours => MagicNumbers.Current.Server.Fronts.OccludedVisualHours;
+    // Occlusion cuts the remaining lifetime to this fraction.
+    private static double OcclusionDeathSpeedup => MagicNumbers.Current.Server.Fronts.OcclusionDeathSpeedup;
+    // Storms drop hard after occlusion.
+    private static float OcclusionAftermathStormLikelihood => MagicNumbers.Current.Server.Fronts.OcclusionAftermathStormLikelihood;
 
     #endregion
 
@@ -141,15 +158,19 @@ public class WindFieldSimulation
 
     // Weather to pressure feedback. The weather map pushes the strength of each cell. Clear skies push toward
     // high (-), clouds toward low (+) and storms strongly toward low. Cloud cover below this value is clear.
-    private const double ClearCloudThreshold = 0.4;
-    private const double StormForcingGain = 1.5; // The extra push toward low per unit of precipitation (storms).
+    private static double ClearCloudThreshold => MagicNumbers.Current.Server.Cells.ClearCloudThreshold;
+    // The extra push toward low per unit of precipitation (storms).
+    private static double StormForcingGain => MagicNumbers.Current.Server.Cells.StormForcingGain;
 
     // Air mass temperature. This is the intrinsic warm or cold character of each cell, independent of low or
     // high pressure. The spawn sets it once from the birth latitude, the season and random jitter. See
     // ComputeAirMassTemp.
-    private const double AirMassLatitudeWeight = 0.6; // A birth nearer a pole gives a colder air mass.
-    private const double AirMassSeasonWeight = 0.4;   // Summer in the birth hemisphere is warmer, and winter is colder.
-    private const double AirMassJitter = 0.3;         // The random spread (+/-) in addition to the terms above.
+    // A birth nearer a pole gives a colder air mass.
+    private static double AirMassLatitudeWeight => MagicNumbers.Current.Server.Cells.AirMassLatitudeWeight;
+    // Summer in the birth hemisphere is warmer, and winter is colder.
+    private static double AirMassSeasonWeight => MagicNumbers.Current.Server.Cells.AirMassSeasonWeight;
+    // The random spread (+/-) in addition to the terms above.
+    private static double AirMassJitter => MagicNumbers.Current.Server.Cells.AirMassJitter;
 
     #endregion
 
@@ -160,12 +181,18 @@ public class WindFieldSimulation
     // across a spread and is not pinned to the exact upwind line. The radius of the cell caps the distance, so
     // the cell never lands close enough to the DespawnMargin threshold to vanish on its spawn tick (see
     // IsTooFarFromAllPlayers). A bigger cell can therefore spawn a little farther out.
-    private const double SpawnDistanceBlocks = 40000.0;      // The target distance from the anchor player.
-    private const double SpawnDistanceJitter = 8000.0;       // The random spread (+/-) around the target.
-    private const double SpawnDespawnSafetyMargin = 10000.0; // The distance to stay inside the despawn threshold.
-    private const double SpawnAngleSpreadRad = Math.PI / 3.0; // The scatter (+/-) around the pure upwind bearing.
-    private const double SpawnPlayerAvoidRadius = 6000.0;    // Never spawn this close to any online player.
-    private const double SpawnPlayerAvoidPush = 1500.0;      // The extra clearance past the avoid radius.
+    // The target distance from the anchor player.
+    private static double SpawnDistanceBlocks => MagicNumbers.Current.Server.Spawn.SpawnDistanceBlocks;
+    // The random spread (+/-) around the target.
+    private static double SpawnDistanceJitter => MagicNumbers.Current.Server.Spawn.SpawnDistanceJitter;
+    // The distance to stay inside the despawn threshold.
+    private static double SpawnDespawnSafetyMargin => MagicNumbers.Current.Server.Spawn.SpawnDespawnSafetyMargin;
+    // The scatter (+/-) around the pure upwind bearing.
+    private static double SpawnAngleSpreadRad => MagicNumbers.Current.Server.Spawn.SpawnAngleSpreadDeg * Math.PI / 180.0;
+    // Never spawn this close to any online player.
+    private static double SpawnPlayerAvoidRadius => MagicNumbers.Current.Server.Spawn.SpawnPlayerAvoidRadius;
+    // The extra clearance past the avoid radius.
+    private static double SpawnPlayerAvoidPush => MagicNumbers.Current.Server.Spawn.SpawnPlayerAvoidPush;
 
     // Every mobile cell comes from the jetstream spawner below. TerrainThermal spawns nothing. It is a
     // temperature field that drives the sea breeze in WindField.WindAt.
@@ -401,7 +428,7 @@ public class WindFieldSimulation
     // vanilla precipitation noise moves across the world. It matches the scale of AdvectionSpeed, because the
     // cells and the cloud field must travel together. The rain band of a storm must not lag its own low by 30x.
     // It is a separate constant, so a change to it does not move the pressure systems.
-    private const double CloudDriftSpeed = 400.0;
+    private static double CloudDriftSpeed => MagicNumbers.Current.Server.Cells.CloudDriftSpeed;
 
     /// <summary>
     /// Integrates the cloud texture drift for one tick. It samples the global base flow at a reference position,
@@ -800,7 +827,7 @@ public class WindFieldSimulation
 
     // Cap the spawns per tick, so a huge calendar jump (for example, sleep through several days) cannot fill
     // the world in one tick. Evolution can still speed up with world time.
-    private const int MaxSpawnPerTick = 12;
+    private static int MaxSpawnPerTick => MagicNumbers.Current.Server.Spawn.MaxSpawnPerTick;
 
     private void MaybeSpawn(double now, double dGameHours)
     {
@@ -990,9 +1017,6 @@ public class WindFieldSimulation
             return new WindFieldState
             {
                 Cells = cells,
-                BaseStrength = field.BaseStrength,
-                MeanderAmplitude = field.MeanderAmplitude,
-                CyclonicInflowAngle = field.CyclonicInflowAngle,
                 SeasonalBiasZ = field.SeasonalBiasZ,
                 // Express the drift relative to the shared anchor, so the extrapolation of the client starts
                 // from the same instant as the cell positions. On the server, the drift has its own clock.

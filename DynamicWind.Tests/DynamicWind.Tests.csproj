@@ -20,11 +20,14 @@
     <Compile Include="..\DynamicWind\src\PressureSystem\PressureCell.cs" Link="Linked\PressureCell.cs" />
     <Compile Include="..\DynamicWind\src\WindSystem\WindField.cs" Link="Linked\WindField.cs" />
     <Compile Include="..\DynamicWind\src\Patches\SailboatWindMath.cs" Link="Linked\SailboatWindMath.cs" />
+    <Compile Include="..\DynamicWind\src\Config\MagicNumbers.cs" Link="Linked\MagicNumbers.cs" />
+    <Compile Include="..\DynamicWind\src\Config\MagicNumbersJson.cs" Link="Linked\MagicNumbersJson.cs" />
     <Compile Include="..\DynamicWind\src\Patches\PatchGuard.cs" Link="Linked\PatchGuard.cs" />
     <Compile Include="..\DynamicWind\src\TerrainSystem\ThermalCache.cs" Link="Linked\ThermalCache.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="protobuf-net" Version="3.4.68" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">

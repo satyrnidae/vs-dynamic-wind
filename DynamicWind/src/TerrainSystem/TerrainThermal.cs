@@ -1,5 +1,6 @@
 // Near-surface temperature anomaly from terrain and water, which drives the sea breeze.
 
+using DynamicWind.Config;
 using System;
 using DynamicWind.WindSystem;
 using Vintagestory.API.Common;
@@ -36,8 +37,9 @@ internal static class TerrainThermal
 {
     /// <summary>The nominal peak magnitude of the anomaly, in deg C. A strong land and water contrast reads
     /// about this far from ambient. A caller that needs a normalized [-1, 1] shape divides by this value.</summary>
-    public const double Amplitude = 6.0;
-    private const double WaterFullDepth = 20.0; // The depth in blocks that gives the full water term.
+    public static double Amplitude => MagicNumbers.Current.Shared.Thermal.Amplitude;
+    // The depth in blocks that gives the full water term.
+    private static double WaterFullDepth => MagicNumbers.Current.Shared.Thermal.WaterFullDepth;
 
     /// <summary>The center of the "Summer" season band from GameCalendar.GetSeason: (0.4685 + 0.726) / 2.</summary>
     public const double SummerPeakRel = 0.59725;
@@ -72,7 +74,7 @@ internal static class TerrainThermal
             double seasonWarmth = SeasonWarmthAt(world, pos); // +1 midsummer, -1 midwinter, 0 with no season.
             double sign = -seasonWarmth; // Summer makes water cooler (-). Winter makes water warmer (+).
             double nightBoost = 1.0 + 0.6 * (1.0 - diurnal); // 1.0 at noon, 1.6 at night.
-            return sign * (0.6 * depthFactor) * Amplitude * nightBoost;
+            return sign * (MagicNumbers.Current.Shared.Thermal.WaterMagnitude * depthFactor) * Amplitude * nightBoost;
         }
 
         // Land: dry, sun-exposed ground heats most, and wet or forested ground heats less. Warmer and sunnier
@@ -83,10 +85,11 @@ internal static class TerrainThermal
 
         double aridity = 1.0 - GameMath.Clamp(cc.Rainfall, 0f, 1f);
         double tempFactor = GameMath.Clamp((cc.Temperature + 5.0) / 30.0, 0.0, 1.0); // Maps -5..25 deg C to 0..1.
-        double coeff = 0.2 + 0.8 * aridity;                       // Positive, so land is warmer than ambient.
+        MagicNumbers.ThermalGroup th = MagicNumbers.Current.Shared.Thermal;
+        double coeff = th.AridityBase + th.AridityGain * aridity; // Positive, so land is warmer than ambient.
         // Stored heat gives a floor of 0.45 at night, because the ground stays warm. The value rises to 1 at
         // solar noon. Land therefore stays warmer than ambient at night, but less than under the midday sun.
-        double mag = (0.45 + 0.55 * diurnal) * (0.3 + 0.7 * tempFactor);
+        double mag = (th.DiurnalBase + th.DiurnalGain * diurnal) * (th.TemperatureBase + th.TemperatureGain * tempFactor);
         return coeff * mag * Amplitude;
     }
 

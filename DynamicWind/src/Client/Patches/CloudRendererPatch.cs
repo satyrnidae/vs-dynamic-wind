@@ -43,7 +43,7 @@ internal static class CloudRendererPatch
 {
     // Cloud speed units per unit of wind field magnitude. The base jetstream (|w| of about 1) gives a
     // moderate drift, near the vanilla average. Strong flow near a low gives a faster drift.
-    private const float CloudSpeedScale = 3.0f;
+    private static float CloudSpeedScale => MagicNumbers.Current.Client.Clouds.CloudSpeedScale;
 
     private readonly record struct FieldSet(FieldInfo SpeedX, FieldInfo SpeedZ, FieldInfo? TargetX, FieldInfo? TargetZ);
 
@@ -82,7 +82,7 @@ internal static class CloudRendererPatch
 
     private static void Postfix(object __instance)
     {
-        DynamicWindConfig? cfg = DynamicWindRuntime.ClientConfig;
+        DynamicWindClientConfig? cfg = DynamicWindRuntime.ClientConfig;
         WindField? field = DynamicWindRuntime.ClientField;
         if (cfg == null || field == null || !cfg.CloudsFollowWind) return;
         if (!FieldsByType.TryGetValue(__instance.GetType(), out FieldSet fields)) return;

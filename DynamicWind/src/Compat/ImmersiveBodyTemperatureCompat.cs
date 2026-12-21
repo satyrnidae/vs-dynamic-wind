@@ -94,11 +94,12 @@ internal static class ImmersiveBodyTemperatureCompat
 
     /// <summary>Below this temperature, humidity does not reduce evaporative cooling. The effect applies only
     /// when the body tries to lose heat.</summary>
-    private const double WarmThresholdC = 20.0;
-    private const double WarmFadeRangeC = 8.0; // The effect fades in over this many degC above the threshold.
+    private static double WarmThresholdC => MagicNumbers.Current.Server.BodyTemperature.WarmThresholdC;
+    // The effect fades in over this many degC above the threshold.
+    private static double WarmFadeRangeC => MagicNumbers.Current.Server.BodyTemperature.WarmFadeRangeC;
 
-    // This was a DynamicWindConfig setting and is now a fixed constant (see the class remarks of DynamicWindConfig).
-    private const float HumidityDiscomfortMax = 1.5f;
+    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
+    private static float HumidityDiscomfortMax => MagicNumbers.Current.Server.BodyTemperature.HumidityDiscomfortMax;
 
     /// <summary>Returns the server field, or null if the compat is off in the live config.</summary>
     private static WindField? ActiveField()
@@ -133,8 +134,8 @@ internal static class ImmersiveBodyTemperatureCompat
 
     #region Wetness patch
 
-    // This was a DynamicWindConfig setting and is now a fixed constant (see the class remarks of DynamicWindConfig).
-    private const float HumidityWetnessDryingSuppression = 0.5f;
+    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
+    private static float HumidityWetnessDryingSuppression => MagicNumbers.Current.Server.BodyTemperature.HumidityWetnessDryingSuppression;
 
     private static void WetnessPrefix(object __instance, out (Entity? entity, double lastUpdateHours, float wetnessBefore) __state)
     {

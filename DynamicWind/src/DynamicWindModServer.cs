@@ -1,5 +1,6 @@
 // Server mod system: runs the pressure simulation, syncs config and field state, and applies the server patches.
 
+using DynamicWind.Config;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -191,6 +192,9 @@ public class DynamicWindModServer : DynamicWindModCommon
     private void OnPlayerJoin(IServerPlayer player)
     {
         terrainGridSent.Remove(player.PlayerUID); // A new client needs a window, also if the server sent one before.
+        // The shared magic numbers go first. OnConfigReceived and OnStateReceived on the client read the field
+        // parameters that this packet sets.
+        ServerChannel.SendPacket(new MagicNumbersPacket { Shared = MagicNumbers.Current.Shared }, player);
         ServerChannel.SendPacket(Config, player);
         ServerChannel.SendPacket(sim.Snapshot(), player);
     }
@@ -209,7 +213,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         Config.Validate();
         ApplyConfigToField();
         DynamicWindRuntime.ServerConfig = Config;
-        try { sapi.StoreModConfig(Config, ConfigFileName); }
+        try { sapi.StoreModConfig(Config, ConfigPaths.Config); }
         catch (Exception e)
         {
             // The new config still applies and broadcasts. Only the file on disk keeps its old values.

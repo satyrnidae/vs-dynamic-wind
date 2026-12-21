@@ -1,5 +1,6 @@
 // One-shot squeak sound that a vane plays when it starts to turn to a new wind bearing.
 
+using DynamicWind.Config;
 using System;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -17,9 +18,10 @@ namespace DynamicWind.Client.Render;
 /// </summary>
 internal sealed class TurnSqueakSound
 {
-    private const float TurnThreshold = 0.03f; // Radians. A smaller angle counts as aligned, not turning.
-    private const float SegmentSeconds = 1f;
-    private const float MaxVolume = 1f;
+    // Radians. A smaller angle counts as aligned, not turning.
+    private static float TurnThreshold => MagicNumbers.Current.Client.Vanes.SqueakTurnThreshold;
+    private static float SegmentSeconds => MagicNumbers.Current.Client.Vanes.SqueakSegmentSeconds;
+    private static float MaxVolume => MagicNumbers.Current.Client.Vanes.SqueakMaxVolume;
     private static readonly AssetLocation SoundLocation = new("dynamicwind", "sounds/metalcreak.ogg");
 
     private readonly ICoreClientAPI capi;
