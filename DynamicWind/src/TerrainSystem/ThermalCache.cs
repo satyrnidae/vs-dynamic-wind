@@ -7,15 +7,16 @@ using DynamicWind.WindSystem;
 namespace DynamicWind.TerrainSystem;
 
 /// <summary>
-/// Coarse, time-bucketed cache around an expensive terrain lookup: the terrain temperature anomaly, the
-/// terrain height, or the humidity baseline. These vary slowly in space and time, but
-/// <see cref="WindField.WindAt"/> samples them several times per call (numeric gradients) on a hot path,
-/// and the temperature lookup calls <c>GetClimateAt</c>.
-/// Quantizing to a block tile + a game-hour bucket turns almost every sample into an O(1) dictionary
-/// hit, which also avoids repeatedly re-entering the weather-coupling <c>OnGetClimate</c> handler.
-/// Thread-safe (item physics may query wind off the main thread).
-/// The map clears itself at <see cref="MaxEntries"/>. A cache with a very long time bucket (a static
-/// field, such as terrain height) otherwise grows with every tile that any wind query ever touched.
+/// Coarse cache with time buckets for an expensive terrain lookup. The lookup is the terrain temperature
+/// anomaly, the terrain height or the humidity baseline. These values change slowly in space and time.
+/// <see cref="WindField.WindAt"/> samples them several times per call for numeric gradients, on a hot
+/// path. The temperature lookup also calls <c>GetClimateAt</c>.
+/// The cache quantizes each query to a block tile and a game-hour bucket. Almost every sample then becomes
+/// an O(1) dictionary hit. This also prevents many calls back into the weather coupling handler
+/// <c>OnGetClimate</c>.
+/// The cache is thread-safe, because item physics can query the wind from another thread.
+/// The map clears itself at <see cref="MaxEntries"/>. Without this limit, a cache with a very long time
+/// bucket grows with every tile that any wind query touches. Terrain height is such a static field.
 /// </summary>
 internal sealed class ThermalCache
 {
@@ -27,12 +28,13 @@ internal sealed class ThermalCache
     private readonly object sync = new();
     private double curBucket = double.NaN;
 
-    /// <summary>Upper bound on cached tiles. 65536 tiles of 8 blocks cover about a 2048-block square.</summary>
+    /// <summary>The maximum number of cached tiles. 65536 tiles of 8 blocks cover a square of about 2048
+    /// blocks.</summary>
     public const int MaxEntries = 65536;
 
-    /// <param name="shouldCache">Optional filter. A sampled value for which it returns false is returned
-    /// but not stored, so the next query samples again. Use it for a placeholder value, such as the
-    /// height 0 that an unloaded chunk reports.</param>
+    /// <param name="shouldCache">Optional filter. If it returns false for a sampled value, the cache returns
+    /// the value but does not store it, so the next query samples again. Use it for a placeholder value,
+    /// for example the height 0 that an unloaded chunk reports.</param>
     public ThermalCache(Func<double, double, double, double> inner, double tile = 32.0, double bucketHours = 0.1,
         Func<double, bool>? shouldCache = null)
     {

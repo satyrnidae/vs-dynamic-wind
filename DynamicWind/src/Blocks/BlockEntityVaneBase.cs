@@ -10,36 +10,37 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Shared plumbing for the weathervane/rotorvane block entities. Both bake a static "stationary" post +
-/// compass-letter mesh into the block model and hand a separate "rotating" mesh off to a client-side
-/// <see cref="IRenderer"/> that eases its yaw toward the current wind bearing (shared math lives in
-/// <see cref="WindSystem.VaneWind"/> - see that class for the underground/undergroundWindmills occlusion
-/// gate both vanes honor). Subclasses supply the shape asset, the debug/registration names used for
-/// tesselation, and how to build their own renderer - which may tesselate additional meshes beyond the
-/// shared base (e.g. the rotorvane's spinner) - via <see cref="CreateRenderer"/>.
+/// Shared code for the weathervane and rotorvane block entities. Both bake a static "stationary" mesh
+/// (the post and the compass letters) into the block model. Both give a separate "rotating" mesh to a
+/// client-side <see cref="IRenderer"/>, which eases its yaw toward the current wind bearing.
+/// <see cref="WindSystem.VaneWind"/> holds the shared math and the occlusion gate that both vanes use.
+/// Each subclass supplies the shape asset and the debug and registration names for tessellation. It builds
+/// its own renderer through <see cref="CreateRenderer"/>. That renderer can tessellate more meshes than the
+/// shared base, for example the spinner of the rotorvane.
 /// </summary>
 public abstract class BlockEntityVaneBase : BlockEntity
 {
-    // "name/*" includes the element AND its whole subtree. An exact name matches only that element and
-    // passes an EMPTY child filter (VS ShapeTesselator.SelectiveMatch), dropping children - and these
-    // groups are zero-size locators whose geometry lives entirely in their children. Both vane shapes use
-    // "stationary" for their static post + compass letters, baked once into the block model.
+    // "name/*" includes the element and its whole subtree. An exact name matches only that element and
+    // passes an empty child filter (VS ShapeTesselator.SelectiveMatch), which drops the children. These
+    // groups are zero-size locators, and all their geometry is in their children. Both vane shapes use
+    // "stationary" for the static post and compass letters, baked once into the block model.
     protected static readonly string[] BaseElements = { "stationary/*" };
 
     protected MeshData? baseMesh;
     protected IRenderer? renderer;
 
-    /// <summary>Shape asset for this vane, e.g. <c>shapes/block/weathervane.json</c>.</summary>
+    /// <summary>The shape asset of this vane, for example <c>shapes/block/weathervane.json</c>.</summary>
     protected abstract AssetLocation ShapeLocation { get; }
 
-    /// <summary>Tesselator debug name for the static base mesh.</summary>
+    /// <summary>The tessellator debug name for the static base mesh.</summary>
     protected abstract string BaseMeshDebugName { get; }
 
-    /// <summary>Name this vane's renderer is registered under (<see cref="IEventAPI.RegisterRenderer"/>).</summary>
+    /// <summary>The name for the registration of the renderer of this vane (<see
+    /// cref="IEventAPI.RegisterRenderer"/>).</summary>
     protected abstract string RendererRegistrationName { get; }
 
-    /// <summary>Tesselates whatever additional (rotating) meshes this vane needs and builds its renderer.
-    /// Called after the shared base mesh has already been tesselated.</summary>
+    /// <summary>Tessellates the additional rotating meshes that this vane needs and builds its renderer.
+    /// The base class calls it after it tessellates the shared base mesh.</summary>
     protected abstract IRenderer CreateRenderer(ICoreClientAPI capi, Shape shape, ITexPositionSource tex);
 
     public override void Initialize(ICoreAPI api)
@@ -60,34 +61,34 @@ public abstract class BlockEntityVaneBase : BlockEntity
         renderer = CreateRenderer(capi, shape, tex);
         capi.Event.RegisterRenderer(renderer, EnumRenderStage.Opaque, RendererRegistrationName);
 
-        MarkDirty(true); // re-tesselate now that baseMesh is ready (so the rotating parts aren't baked statically)
+        MarkDirty(true); // Tessellate again now that baseMesh exists, so the static mesh excludes the rotating parts.
     }
 
-    /// <summary>Yaw (radians) for the rotating assembly to point downwind; NaN when calm/occluded (hold
-    /// position).</summary>
+    /// <summary>Returns the yaw in radians that points the rotating assembly downwind. Returns NaN if the
+    /// wind is calm or occluded, so the assembly holds its position.</summary>
     public float GetTargetYaw()
     {
         SampleWind(out float targetYaw, out _);
         return targetYaw;
     }
 
-    /// <summary>True directional wind magnitude at this block (0 when calm or occluded); drives how fast
-    /// the renderer eases the assembly toward its target yaw (see <see cref="Client.Render.VaneTurnRate"/>)
-    /// - same cave/undergroundWindmills gate as <see cref="GetTargetYaw"/>.</summary>
+    /// <summary>Returns the true directional wind magnitude at this block, or 0 if the wind is calm or
+    /// occluded. The value sets how fast the renderer eases the assembly toward its target yaw (see
+    /// <see cref="Client.Render.VaneTurnRate"/>). The cave gate is the same as in <see cref="GetTargetYaw"/>.</summary>
     public double GetWindSpeed()
     {
         SampleWind(out _, out double windSpeed);
         return windSpeed;
     }
 
-    /// <summary><see cref="GetTargetYaw"/> and <see cref="GetWindSpeed"/> from one occlusion check and one
-    /// wind sample. Renderers call this once per frame, because each separate call runs the whole
+    /// <summary>Returns <see cref="GetTargetYaw"/> and <see cref="GetWindSpeed"/> from one occlusion check and
+    /// one wind sample. Renderers call this once per frame, because each separate call runs the whole
     /// <c>GetWindSpeedAt</c> hook chain.</summary>
     public void SampleWind(out float targetYaw, out double windSpeed)
     {
-        // Like windmill rotors (BEBehaviorWindmillRotor.CheckWindSpeed): a vane buried in a cave or
-        // otherwise not sky-exposed catches no wind, so it holds still. Gate on sun light level (< 5),
-        // honouring the same `undergroundWindmills` world-config escape hatch windmills use.
+        // A vane in a cave, or in another place with no sky exposure, gets no wind and holds still. Windmill
+        // rotors use the same rule (BEBehaviorWindmillRotor.CheckWindSpeed). The gate is a sun light level
+        // below 5. The world config `undergroundWindmills` disables the gate, as it does for windmills.
         if (Api == null || VaneWind.IsOccluded(Api, Pos))
         {
             targetYaw = float.NaN;
@@ -110,9 +111,9 @@ public abstract class BlockEntityVaneBase : BlockEntity
 
     public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tessThreadTesselator)
     {
-        if (baseMesh == null) return false; // not ready yet -> let the full shape bake once
+        if (baseMesh == null) return false; // Not ready. The default code bakes the full shape once.
         mesher.AddMeshData(baseMesh);
-        return true; // skip default (excludes the rotating parts from the static mesh)
+        return true; // Skip the default code, so the static mesh excludes the rotating parts.
     }
 
     public override void OnBlockRemoved()
@@ -134,7 +135,7 @@ public abstract class BlockEntityVaneBase : BlockEntity
         OnDisposeExtras();
     }
 
-    /// <summary>Hook for subclass-only teardown beyond the shared renderer dispose (e.g. rotorvane's sound
-    /// loop).</summary>
+    /// <summary>Called for teardown that only a subclass needs, after the shared renderer dispose. The sound
+    /// loop of the rotorvane is an example.</summary>
     protected virtual void OnDisposeExtras() { }
 }

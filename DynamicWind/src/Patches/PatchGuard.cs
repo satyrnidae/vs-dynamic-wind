@@ -5,10 +5,10 @@ using System.Collections.Generic;
 namespace DynamicWind.Patches;
 
 /// <summary>
-/// Process-wide record of which Harmony instance owns each patch that both sides apply. Singleplayer runs
-/// the server and the client in one process, and Harmony patches are process-wide, so such a patch must
-/// attach only once. A claim must also end when its owner unpatches. Otherwise the next world in the same
-/// game session finds a stale claim and skips the patch.
+/// Records, for the whole process, which Harmony instance owns each patch that both sides apply.
+/// Singleplayer runs the server and the client in one process, and Harmony patches apply to the whole
+/// process. Such a patch must therefore attach only once. A claim must also end when its owner unpatches.
+/// If it does not end, the next world in the same game session finds a stale claim and skips the patch.
 /// </summary>
 internal static class PatchGuard
 {
@@ -16,7 +16,7 @@ internal static class PatchGuard
     private static readonly object sync = new();
 
     /// <summary>Claims <paramref name="patchKey"/> for <paramref name="harmonyId"/>. Returns false if
-    /// another Harmony instance already holds it, or if this instance holds it already.</summary>
+    /// another Harmony instance holds the key, or if this instance holds it already.</summary>
     public static bool TryClaim(string patchKey, string harmonyId)
     {
         lock (sync)
@@ -27,8 +27,8 @@ internal static class PatchGuard
         }
     }
 
-    /// <summary>Drops one claim, for a patch attempt that failed after its claim. Does nothing if
-    /// another Harmony instance holds the key.</summary>
+    /// <summary>Releases one claim after a patch attempt fails. Does nothing if another Harmony instance
+    /// holds the key.</summary>
     public static void Unclaim(string patchKey, string harmonyId)
     {
         lock (sync)
@@ -37,7 +37,7 @@ internal static class PatchGuard
         }
     }
 
-    /// <summary>Drops every claim that <paramref name="harmonyId"/> holds. Call it together with
+    /// <summary>Releases every claim that <paramref name="harmonyId"/> holds. Call it together with
     /// <c>UnpatchAll</c> for the same Harmony id.</summary>
     public static void Release(string harmonyId)
     {

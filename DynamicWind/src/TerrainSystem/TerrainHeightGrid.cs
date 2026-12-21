@@ -7,18 +7,19 @@ using System.IO.Compression;
 namespace DynamicWind.TerrainSystem;
 
 /// <summary>
-/// Coarse terrain-height window (one short per tile) the server samples from Algernons Terrain Sampler and
-/// syncs to each client, so the client can run the same orographic math as the server in places where its
-/// own chunks are not loaded. Immutable once built. Tile (tx, tz) holds the height at the world point
-/// (tx * TileSize, tz * TileSize); lookups interpolate bilinearly between the four surrounding nodes.
+/// Coarse terrain height window with one short per tile. The server samples it from Algernons Terrain
+/// Sampler and syncs it to each client. The client can then run the same orographic math as the server
+/// where its own chunks are not loaded. The window does not change after it is built. Tile (tx, tz) holds
+/// the height at the world point (tx * TileSize, tz * TileSize). A lookup interpolates bilinearly between
+/// the four nearest nodes.
 /// </summary>
 public sealed class TerrainHeightGrid
 {
-    /// <summary>World blocks between grid nodes.</summary>
+    /// <summary>The distance in world blocks between grid nodes.</summary>
     public const int TileSize = 32;
-    /// <summary>Window half-extent in tiles (94 x 32 = 3008 blocks) around the center tile.</summary>
+    /// <summary>The half-extent of the window in tiles (94 x 32 = 3008 blocks) around the center tile.</summary>
     public const int HalfExtentTiles = 94;
-    /// <summary>Server re-sends a window once the player is this far (blocks) from its center.</summary>
+    /// <summary>The distance in blocks from the window center at which the server sends a new window.</summary>
     public const double ResendDistance = 1000.0;
 
     public readonly int OriginTileX;
@@ -38,13 +39,14 @@ public sealed class TerrainHeightGrid
         this.data = data;
     }
 
-    /// <summary>World-space center of the window.</summary>
+    /// <summary>The world-space center of the window.</summary>
     public (double X, double Z) Centre =>
         ((OriginTileX + (Width - 1) / 2.0) * TileSize, (OriginTileZ + (Height - 1) / 2.0) * TileSize);
 
     public short NodeAt(int ix, int iz) => data[iz * Width + ix];
 
-    /// <summary>Bilinear height at a world point. False when the point lies outside the window.</summary>
+    /// <summary>Returns the bilinear height at a world point. Returns false if the point is outside the
+    /// window.</summary>
     public bool TryGet(double x, double z, out double height)
     {
         double fx = x / TileSize - OriginTileX;
@@ -61,8 +63,9 @@ public sealed class TerrainHeightGrid
     }
 
     /// <summary>
-    /// Wire form: row-major shorts, each stored as the wrapping difference from the previous one (terrain is
-    /// smooth, so deltas are small and deflate well), little-endian, then deflated.
+    /// The wire form is a row-major list of shorts. Each short is the wrapping difference from the previous
+    /// one. Terrain is smooth, so the differences are small and compress well. The list is little-endian
+    /// and then deflated.
     /// </summary>
     public byte[] Encode()
     {
@@ -103,8 +106,8 @@ public sealed class TerrainHeightGrid
         }
     }
 
-    /// <summary>Samples a window centered on (centreX, centreZ) with <paramref name="sample"/> (world x, z ->
-    /// height).</summary>
+    /// <summary>Samples a window around the center point with <paramref name="sample"/>, which maps world
+    /// x and z to a height.</summary>
     public static TerrainHeightGrid Build(double centreX, double centreZ, Func<int, int, int> sample)
     {
         int cx = (int)Math.Floor(centreX / TileSize);

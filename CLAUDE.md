@@ -180,7 +180,8 @@ feathered).
   - It runs before the furl gate, because trim works in every sail position.
   - The input is an **intent** (-1/0/+1), not an increment. The server integrates it. A lost packet
     therefore cannot accumulate drift, and the sail stops by itself on dismount or disconnect.
-- **Right-click on a sheet handle** (`SheetLAP`/`SheetRAP`) nudges the trim by `SailboatTrimStepDeg`.
+- **Right-click on a sheet handle** (`SheetLAP`/`SheetRAP`) nudges the trim by
+  `SailboatSelectionBoxTrimStepDeg` (6x `SailboatTrimStepDeg`).
   - `boat-sailed-shape.json` adds the invisible elements `AngleSailsL`/`AngleSailsR` under `ORIGIN`. Their
     attachment points carry the two selection boxes.
   - The boxes hang on the hull, not on the rope. The knots are pinned to fixed anchors, so a hull box
@@ -905,9 +906,10 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
   - Rain colors come from a 7-stop green→yellow→orange→red ramp with intensity raised to a power curve
     (`RampExponent` = 2). It is not logarithmic, because an earlier log curve made faint rain too red. Light
     rain and storm fringes stay green, and only the storm core turns red, as on real radar.
-  - Snow cells use a 3-stop blue→cerulean→light-purple ramp. The layer uses the real block climate where the
-    chunk is loaded, and otherwise a season and latitude estimate that shares the summer-peak constants of
-    `TerrainThermal`.
+  - Snow cells use a 3-stop blue→cerulean→light-purple ramp. The layer reads the real block climate, so it
+    knows the precipitation type only where the chunk is loaded.
+  - Cells outside loaded chunks use a third grayscale ramp (`GreyStops`) with no precipitation type. The
+    layer does not guess rain or snow there.
   - Config `DopplerRadarMapLayerVisibleByDefault` sets only the initial visibility. The toggle then persists
     to a client setting.
 

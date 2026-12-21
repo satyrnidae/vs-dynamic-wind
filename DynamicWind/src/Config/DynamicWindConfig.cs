@@ -10,40 +10,41 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Config;
 
 /// <summary>
-/// Server-authoritative configuration. The same object is the on-disk JSON (via
-/// <c>LoadModConfig</c>/<c>StoreModConfig</c>) AND the network packet (via protobuf) that the server
-/// pushes to clients. Attributes (<see cref="DescriptionAttribute"/>/<see cref="RangeAttribute"/>/
-/// <see cref="CategoryAttribute"/>) are read reflectively by the optional ConfigLib integration to
-/// build the in-game GUI; they are inert when ConfigLib is absent. ConfigLib's managed-config reflection
-/// does NOT use <c>[Category]</c> for visual grouping - it only recognizes the literal tags
-/// <c>"logarithmic"</c> (log-scale slider) and <c>"clientside"</c> (bypasses the controlserver privilege
-/// check), so it's applied only to properties that need one of those.
+/// Server-authoritative configuration. The same object is the JSON file on disk (through
+/// <c>LoadModConfig</c>/<c>StoreModConfig</c>) and the protobuf network packet that the server sends to
+/// the clients. The optional ConfigLib integration reads the attributes (<see cref="DescriptionAttribute"/>,
+/// <see cref="RangeAttribute"/>, <see cref="CategoryAttribute"/>) through reflection and builds the in-game
+/// GUI from them. If ConfigLib is absent, the attributes have no effect. The managed-config reflection of
+/// ConfigLib does not use <c>[Category]</c> for visual groups. It recognizes only two literal tags:
+/// - <c>"logarithmic"</c> gives a slider with a log scale.
+/// - <c>"clientside"</c> skips the controlserver privilege check.
+/// The class therefore puts <c>[Category]</c> only on properties that need one of those tags.
 ///
-/// Deliberately limited to feature on/off toggles and settings that affect performance
-/// (<see cref="MaxActiveCells"/> bounds the O(n^2) pressure-cell simulation cost). Every other tunable
-/// (strengths/rates/angles/thresholds that shape the wind/weather model) is a hardcoded constant at its
-/// point of use instead - letting players freely combine dozens of independent numeric knobs made it easy
-/// to tune the mod into a broken or degenerate state (e.g. dead-calm air, runaway storms) with no way to
-/// validate the combination. All settings are FLAT top-level scalar properties: ConfigLib's managed-config
-/// reflection only sees top-level scalars (it does not recurse into nested objects), so flattening makes
-/// every knob appear in the GUI.
+/// The settings are limited to feature toggles and to settings that affect performance.
+/// <see cref="MaxActiveCells"/> limits the O(n^2) cost of the pressure cell simulation. Every other value
+/// that shapes the wind and weather model (strengths, rates, angles, thresholds) is a constant at its point
+/// of use. With dozens of independent numeric settings, players could easily put the mod into a broken
+/// state, for example dead-calm air or runaway storms. No validation of such a combination was possible.
+/// All settings are flat top-level scalar properties. The managed-config reflection of ConfigLib sees only
+/// top-level scalars and does not recurse into nested objects. The flat layout therefore shows every
+/// setting in the GUI.
 /// </summary>
 [ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
 public class DynamicWindConfig
 {
-    // Jetstream (base flow)
+    // Jetstream (base flow).
     [Description("description-SeasonalBias")]
     public bool SeasonalBias { get; set; } = true;
 
-    // Pressure systems
-    // Range covers the pre-retune default (9) even though the synoptic retune lowered the DEFAULT to 2:
-    // Validate() clamps every int to its [Range], so narrowing below the old default would silently
-    // rewrite (and re-persist) an existing user's saved value with no migration or log line.
+    // Pressure systems.
+    // The range includes the default from before the synoptic retune (9), although the retune lowered the
+    // default to 2. Validate() clamps every int to its [Range]. A narrower range would rewrite and store the
+    // saved value of an existing user, with no migration and no log line.
     [Range(0.0, 9.0)]
     [Description("description-MaxActiveCells")]
     public int MaxActiveCells { get; set; } = 2;
 
-    // Humidity
+    // Humidity.
     [Description("description-HumidityEnabled")]
     public bool HumidityEnabled { get; set; } = true;
 
@@ -55,37 +56,37 @@ public class DynamicWindConfig
     [Description("description-HumidityHudClockLineEnabled")]
     public bool HumidityHudClockLineEnabled { get; set; } = true;
 
-    // Clouds
+    // Clouds.
     [ProtoIgnore]
     [Category("clientside")]
     [Description("description-CloudsFollowWind")]
     public bool CloudsFollowWind { get; set; } = true;
 
-    // Pressure dynamics
+    // Pressure dynamics.
     [Description("description-AdvectWithWind")]
     public bool AdvectWithWind { get; set; } = true;
 
-    // Orographic (terrain)
+    // Orographic (terrain).
     [Description("description-OrographicEnabled")]
     public bool OrographicEnabled { get; set; } = true;
 
-    // Occlusion (indoor/underground shielding)
+    // Occlusion (indoor and underground shielding).
     [Description("description-OcclusionEnabled")]
     public bool OcclusionEnabled { get; set; } = true;
 
     [Description("description-OcclusionRoomsZeroWind")]
     public bool OcclusionRoomsZeroWind { get; set; } = true;
 
-    // Windmill
+    // Windmill.
     [Description("description-WindmillDirectionality")]
     public bool WindmillDirectionality { get; set; } = true;
 
-    // Sailboat
+    // Sailboat.
     [Description("description-SailboatEnabled")]
     public bool SailboatEnabled { get; set; } = true;
 
-    // Trimmable sail. Off -> thrust falls back to the older heading-vs-wind alignment curve
-    // and the sail never leaves square.
+    // Trimmable sail. If it is off, thrust uses the older alignment curve between heading and wind, and the
+    // sail stays square.
     [Description("description-SailboatSailAngleEnabled")]
     public bool SailboatSailAngleEnabled { get; set; } = true;
 
@@ -109,9 +110,9 @@ public class DynamicWindConfig
     #endregion
 
     /// <summary>
-    /// Clamp every value into its valid range. Mutates in place; safe to call repeatedly. Bounds are
-    /// read reflectively from each property's <see cref="RangeAttribute"/> so the clamp can never drift
-    /// from the range ConfigLib's GUI slider advertises.
+    /// Clamps every value into its valid range. The method changes the object in place, and repeated calls
+    /// are safe. It reads the bounds from the <see cref="RangeAttribute"/> of each property through
+    /// reflection. The clamp therefore always matches the range of the ConfigLib GUI slider.
     /// </summary>
     public void Validate()
     {
@@ -136,8 +137,8 @@ public class DynamicWindConfig
     }
 
     /// <summary>
-    /// Copy all values from another instance into this one (keeps the reference stable, which matters
-    /// for the ConfigLib-managed object when the server pushes a synced config down).
+    /// Copies all values from another instance into this one. The reference stays the same. This is
+    /// important for the object that ConfigLib manages when the server sends a synced config.
     /// </summary>
     public void CopyFrom(DynamicWindConfig o)
     {

@@ -1,11 +1,11 @@
-// Minimal stand-ins for the game API that the linked mod sources touch. Signatures mirror the real
-// VintagestoryAPI types, so the linked files compile untouched.
+// Minimal replacements for the game API members that the linked mod sources use. The signatures match
+// the real VintagestoryAPI types, so the linked files compile with no change.
 
 using System;
 
 namespace Vintagestory.API.MathTools
 {
-    /// <summary>Stub of the game's 2D double vector.</summary>
+    /// <summary>Replaces the 2D double vector of the game.</summary>
     public class Vec2d
     {
         public double X;
@@ -17,7 +17,7 @@ namespace Vintagestory.API.MathTools
         public double Length() => Math.Sqrt(X * X + Y * Y);
     }
 
-    /// <summary>Stub of the game's math helpers (only the members the linked code calls).</summary>
+    /// <summary>Replaces the math helpers of the game. It holds only the members that the linked code calls.</summary>
     public static class GameMath
     {
         public const float DEG2RAD = 0.017453292f;

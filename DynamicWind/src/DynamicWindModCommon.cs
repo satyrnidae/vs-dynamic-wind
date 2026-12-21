@@ -15,12 +15,11 @@ using Vintagestory.GameContent;
 namespace DynamicWind;
 
 /// <summary>
-/// Shared base for the server and client mod systems (three-class split modeled on
-/// <c>D:\satyrnidae\vs-balladeer-class</c>). Loads/validates the config, registers the single
-/// dedicated network channel and its message types, and owns the shared deterministic
-/// <see cref="WindField"/> plus the directional <see cref="OnGetWindSpeed"/> hook.
-/// <see cref="ShouldLoad"/> returns false here so only the concrete server/client subclass loads
-/// on its side.
+/// Shared base for the server and client mod systems. The three-class split follows
+/// <c>D:\satyrnidae\vs-balladeer-class</c>. This class loads and validates the config. It registers the
+/// one dedicated network channel and its message types. It owns the shared deterministic
+/// <see cref="WindField"/> and the directional <see cref="OnGetWindSpeed"/> hook.
+/// <see cref="ShouldLoad"/> returns false here, so only the server or client subclass loads on its side.
 /// </summary>
 public abstract class DynamicWindModCommon : ModSystem
 {
@@ -34,16 +33,16 @@ public abstract class DynamicWindModCommon : ModSystem
     protected readonly WindField Field = new();
     private RoomRegistry? roomRegistry;
 
-    // Front-type gust intensity: occluded fronts bring the highest winds, cold fronts heavy gusts, warm
-    // fronts light gusts, stationary fronts stay comparatively calm - same regime split as
-    // WeatherCoupling's precipitation weighting, applied as a multiplier on front-driven EXCESS wind only
-    // (see ComputeWindSpeed), never on the vanilla baseline.
+    // Gust intensity by front type. Occluded fronts bring the highest winds, cold fronts heavy gusts and warm
+    // fronts light gusts. Stationary fronts stay comparatively calm. This is the same regime split as the
+    // precipitation weighting of WeatherCoupling. It multiplies only the front-driven excess wind (see
+    // ComputeWindSpeed) and never the vanilla baseline.
     private const double OccludedWindMult = 1.6;
     private const double ColdWindMult = 1.3;
     private const double WarmWindMult = 0.6;
     private const double StationaryWindMult = 0.3;
 
-    // Former DynamicWindConfig tunables, now fixed constants (see DynamicWindConfig's class remarks).
+    // These were DynamicWindConfig settings and are now fixed constants (see the class remarks of DynamicWindConfig).
     private const double FrontWindStrength = 0.4;
     private const float FrontTemperatureMax = 3.0f;
     private const float ThermalTemperatureMax = 1.0f;
@@ -55,8 +54,8 @@ public abstract class DynamicWindModCommon : ModSystem
 
     public override bool ShouldLoad(EnumAppSide side) => false;
 
-    // Load after the vanilla weather system so OnGetWindSpeed runs after it (vanilla sets windSpeed.X to
-    // the scalar strength, which the hook reads as magnitude and redirects).
+    // Load after the vanilla weather system, so OnGetWindSpeed runs after it. Vanilla sets windSpeed.X to the
+    // scalar strength, and the hook reads that value as the magnitude and gives it a direction.
     public override double ExecuteOrder() => 1.0;
 
     #region Setup
@@ -68,9 +67,9 @@ public abstract class DynamicWindModCommon : ModSystem
         ApplyConfigToField();
         roomRegistry = api.ModLoader.GetModSystem<RoomRegistry>();
 
-        // NOTE: message types must be registered in the SAME ORDER on both sides - the channel's version
-        // check compares the ordered type list, so appending here (never inserting) is what keeps client
-        // and server compatible.
+        // Register message types in the same order on both sides. The version check of the channel compares
+        // the ordered type list. Add new types only at the end, never in between, so the client and the
+        // server stay compatible.
         Channel = (api.Network.GetChannel(ChannelName) ?? api.Network.RegisterChannel(ChannelName))
             .RegisterMessageType(typeof(DynamicWindConfig))
             .RegisterMessageType(typeof(WindFieldState))
@@ -94,32 +93,32 @@ public abstract class DynamicWindModCommon : ModSystem
         catch (Exception e) { Mod.Logger.Warning("[dynamicwind] Failed to store config: {0}", e); }
     }
 
-    /// <summary>Wires <see cref="WindField.TerrainTempFunc"/> to a cached lookup of
-    /// <see cref="TerrainThermal.TemperatureAnomalyAt"/>. Shared by both sides; terrain-height caching still
-    /// differs per side and is set up separately.</summary>
+    /// <summary>Connects <see cref="WindField.TerrainTempFunc"/> to a cached lookup of
+    /// <see cref="TerrainThermal.TemperatureAnomalyAt"/>. Both sides use it. The terrain height cache still
+    /// differs for each side and has its own setup.</summary>
     protected void SetupTerrainTempFunc(ICoreAPI api)
     {
         var thermalCache = new ThermalCache((x, z, th) => TerrainThermal.TemperatureAnomalyAt(api.World, x, z, th));
         Field.TerrainTempFunc = thermalCache.Get;
     }
 
-    /// <summary>Wires <see cref="WindField.TerrainHumidityFunc"/> to a cached lookup of
-    /// <see cref="TerrainHumidity.WorldgenBaselineAt"/>. Shared by both sides - the worldgen rainfall map is stable, so
-    /// a coarse tile + effectively-static time bucket (mirrors the terrain-height caches) keeps this cheap on the wind
-    /// hot path.</summary>
+    /// <summary>Connects <see cref="WindField.TerrainHumidityFunc"/> to a cached lookup of
+    /// <see cref="TerrainHumidity.WorldgenBaselineAt"/>. Both sides use it. The worldgen rainfall map is
+    /// stable, so a coarse tile and an almost static time bucket keep the lookup cheap on the hot wind path.
+    /// The terrain height caches use the same setup.</summary>
     protected void SetupTerrainHumidityFunc(ICoreAPI api)
     {
         var humidityCache = new ThermalCache((x, z, _) => TerrainHumidity.WorldgenBaselineAt(api.World, x, z), tile: 32.0, bucketHours: 1e9);
         Field.TerrainHumidityFunc = humidityCache.Get;
     }
 
-    /// <summary>Sets
-    /// <see cref="WindField.SeaLevel"/>/<see cref="WindField.WorldHeight"/>/<see cref="WindField.MapCenterZ"/> and
-    /// wires <see cref="WindField.LatitudeFunc"/> to the real climate latitude (repeating triangle wave - see "Real
-    /// latitude" in CLAUDE.md). Re-checked per call rather than captured once, since <c>Calendar.OnGetLatitude</c> is
-    /// wired up by world-gen and may not be assigned yet. Falls back to the old map-midline heuristic until it is.
-    /// Shared by both sides; call once world geometry is available (server: <c>SaveGameLoaded</c>, client:
-    /// <c>LevelFinalize</c>).</summary>
+    /// <summary>Sets <see cref="WindField.SeaLevel"/>, <see cref="WindField.WorldHeight"/> and
+    /// <see cref="WindField.MapCenterZ"/>. Connects <see cref="WindField.LatitudeFunc"/> to the real climate
+    /// latitude, a repeating triangle wave (see "Real latitude" in CLAUDE.md). The wrapper checks
+    /// <c>Calendar.OnGetLatitude</c> on every call and does not capture it once, because world generation
+    /// connects it and it can still be unassigned. Until then, the wrapper uses the old map-midline
+    /// heuristic. Both sides use this method. Call it when the world geometry is available, which is
+    /// <c>SaveGameLoaded</c> on the server and <c>LevelFinalize</c> on the client.</summary>
     protected void SetupWorldGeometry(ICoreAPI api)
     {
         Field.SeaLevel = api.World.SeaLevel;
@@ -130,7 +129,8 @@ public abstract class DynamicWindModCommon : ModSystem
             : (z < Field.MapCenterZ ? 1.0 : -1.0);
     }
 
-    /// <summary>Copy the scalar field parameters from the config into the shared WindField. Cells untouched.</summary>
+    /// <summary>Copies the scalar field parameters from the config into the shared WindField. The cells do not
+    /// change.</summary>
     public void ApplyConfigToField()
     {
         Field.SeasonalBiasMaxAngle = Config.SeasonalBias ? SeasonalBiasMaxAngleDeg * GameMath.DEG2RAD : 0.0;
@@ -143,12 +143,11 @@ public abstract class DynamicWindModCommon : ModSystem
 
     /// <summary>
     /// Directional wind hook. The vanilla weather system runs first and stores its scalar wind speed in
-    /// <c>windSpeed.X</c>. That speed is SimplexNoise over time, not a diurnal curve. The hook keeps it as
-    /// the baseline jetstream speed and points it along the true direction from
-    /// <see cref="WindField.WindAt"/>.
+    /// <c>windSpeed.X</c>. That speed is SimplexNoise over time, not a diurnal curve. The hook keeps it as the
+    /// baseline jetstream speed and points it along the true direction from <see cref="WindField.WindAt"/>.
     ///
-    /// Pressure cells (fronts, highs and lows) then add their excess above the calm baseline. The
-    /// terrain-thermal sea-breeze gradient steers the direction but does not add to this excess (see
+    /// Pressure cells (fronts, highs and lows) then add their excess above the calm baseline. The terrain
+    /// thermal sea breeze gradient steers the direction but does not add to this excess (see
     /// <see cref="ComputeWindSpeed"/>). The excess is additive, not multiplicative, for three reasons:
     ///   - A calm vanilla pattern cannot zero the wind everywhere.
     ///   - Fronts still blow when vanilla is calm.
@@ -170,38 +169,38 @@ public abstract class DynamicWindModCommon : ModSystem
     /// <see cref="Client.MapLayers.WindArrowMapLayer"/> samples a 24x24 world map grid. "Indoors" has no
     /// meaning there, and the room and light lookups would be the largest cost. Such a caller passes
     /// <paramref name="applyOcclusion"/> = false and gets the same speed and direction without that factor.
-    /// <paramref name="vsSpeed"/> is the raw vanilla wind-speed noise at <paramref name="pos"/> (for example
-    /// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>). Callers outside the hook chain never
-    /// receive the precomputed vanilla value, so they supply it through this parameter.
+    /// <paramref name="vsSpeed"/> is the raw vanilla wind speed noise at <paramref name="pos"/>, for example
+    /// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>. A caller outside the hook chain does
+    /// not receive the precomputed vanilla value, so it supplies the value through this parameter.
     /// </summary>
     public Vec3d ComputeWindSpeed(Vec3d pos, double vsSpeed, double totalHours, bool applyOcclusion)
     {
-        // One pass yields the full wind vector (direction) and the cells-only magnitude for the front excess
+        // One pass gives the full wind vector (the direction) and the cells-only magnitude for the front excess
         // below. The two differ only in the pressure source of the down-gradient term. Two WindAt calls would
-        // walk the cell list and run the orographic step twice. This path is very hot: every GetWindSpeedAt
+        // walk the cell list and run the orographic step twice. This path is very hot. Every GetWindSpeedAt
         // call for each dropped item, particle, foliage sample and windmill tick comes through it.
         Vec2d w = Field.WindAt(pos.X, pos.Z, totalHours, out double oroFactor, out double preOroCellMag);
 
         double mag = w.Length();
-        if (mag < 1e-6) return new Vec3d(vsSpeed, 0, 0); // degenerate field -> leave vanilla value
+        if (mag < 1e-6) return new Vec3d(vsSpeed, 0, 0); // A degenerate field keeps the vanilla value.
 
-        // Front-driven excess is measured from pressure CELLS only (excludeTerrainGradient). The full
-        // field above (used for direction/bearing) also includes the ever-present sea-breeze term
-        // (WindField's gradient of TerrainThermal's temperature anomaly) - real and legitimately steers
-        // wind near any land/water/terrain contrast, but isn't a "front": folding it into frontExcess
-        // would inflate speed near every coastline even with zero active pressure cells nearby.
-        // (preOroCellMag comes from the single WindAt call above - see its remarks.)
+        // The code measures the front-driven excess from the pressure cells only (excludeTerrainGradient). The
+        // full field above, which gives the direction, also holds the sea breeze term. That term is the
+        // gradient of the temperature anomaly of TerrainThermal, applied in WindField. It is real and steers the
+        // wind near any land, water or terrain contrast, but it is not a front. In frontExcess, it would raise
+        // the speed near every coastline, also with no active pressure cell nearby. preOroCellMag comes from
+        // the single WindAt call above (see its remarks).
 
-        // Baseline jetstream speed = vanilla's, modulated by a slow jet-streak noise (faster/slower
-        // segments, never zero). Pressure fronts then ADD wind on top of that. Orographic interaction
-        // (windward climb, lee wake) then scales the WHOLE total down, so terrain slows baseline wind
-        // too, not just front-driven excess.
+        // The baseline jetstream speed is the vanilla speed, modulated by a slow jet streak noise. The noise
+        // gives faster and slower segments and is never zero. Pressure fronts then add wind to that baseline.
+        // The orographic interaction (windward climb, lee wake) then scales the whole total down, so terrain
+        // also slows the baseline wind and not only the front-driven excess.
         double frontExcess = preOroCellMag - Field.BaseStrength;
         if (frontExcess < 0) frontExcess = 0;
 
-        // Weight that excess by which front regime(s) influence this position - see the *WindMult
-        // consts above. Falls back to a neutral 1x where no low's influence reaches (plain jetstream/
-        // high-pressure gradient wind, which isn't a "front" and shouldn't be gust-differentiated).
+        // Weight that excess by the front regimes that affect this position (see the *WindMult constants
+        // above). Where no low reaches, the weight is a neutral 1x. Plain jetstream wind and the gradient wind
+        // of a high are not fronts, so they get no gust weighting.
         double frontTypeWindMult = Field.FrontRegimeBiasAt(pos.X, pos.Z, totalHours)
             .WeightedMean(OccludedWindMult, ColdWindMult, WarmWindMult, StationaryWindMult);
 
@@ -213,14 +212,14 @@ public abstract class DynamicWindModCommon : ModSystem
     }
 
     /// <summary>
-    /// True if <paramref name="pos"/> is (X/Z-wise) the client player's own position. Vanilla's
-    /// <c>WeatherSystemClient.OnRenderFrame</c> calls <c>GetWindSpeedAt</c> at the player's exact X/Z every
-    /// frame purely to smooth <c>GlobalConstants.CurrentWindSpeedClient</c>/<c>CurrentSurfaceWindSpeedClient</c>
-    /// - a single value vanilla then broadcasts world-wide for e.g. the foliage-sway shader uniform, which
-    /// is NOT re-queried per leaf/block. Occluding that call would freeze foliage sway for the entire
-    /// visible world just because the player stands in one shed. Real per-position callers (dropped items,
-    /// particles, weathervanes) essentially never pass the player's exact X/Z, so this exemption doesn't
-    /// leak into legitimate occlusion elsewhere.
+    /// Returns true if the X/Z of <paramref name="pos"/> equals the position of the client player. The
+    /// vanilla <c>WeatherSystemClient.OnRenderFrame</c> calls <c>GetWindSpeedAt</c> at the exact X/Z of the
+    /// player on every frame. It uses the result only to smooth <c>GlobalConstants.CurrentWindSpeedClient</c>
+    /// and <c>CurrentSurfaceWindSpeedClient</c>. Vanilla then uses that single value for the whole world, for
+    /// example as the foliage sway shader uniform, and does not query it again for each leaf or block.
+    /// Occlusion of that call would freeze the foliage sway of the whole visible world when the player stands
+    /// in one shed. Real per-position callers (dropped items, particles, weathervanes) almost never pass the
+    /// exact X/Z of the player, so this exemption does not affect real occlusion elsewhere.
     /// </summary>
     private bool IsAmbientPlayerQuery(Vec3d pos)
     {
@@ -233,16 +232,17 @@ public abstract class DynamicWindModCommon : ModSystem
     }
 
     /// <summary>
-    /// Shielding from roofs/walls/underground. A position inside a fully enclosed vanilla "room"
-    /// (<see cref="RoomRegistry"/> - same detection cellars/greenhouses use, <c>ExitCount == 0</c> meaning
-    /// no gaps to open air) gets flat-zero wind: a glass-roofed greenhouse still reads bright on
-    /// <c>OnlySunLight</c> (so the light falloff below would miss it) but has no opening for air to move
-    /// through. Elsewhere falls back to a power-curve falloff on sun-exposure light level (0 = fully
-    /// enclosed, <see cref="OcclusionLightThreshold"/>+ = fully open); <see cref="OcclusionSharpness"/>
-    /// &gt; 1 keeps near-open spots near full speed and only cuts hard once mostly enclosed.
-    ///
-    /// Skips both lookups (treats as fully open) outside loaded terrain, since both touch chunk data and
-    /// the world-map wind overlay samples everywhere, mostly over unloaded chunks it can't occlude anyway.
+    /// Returns the shielding factor from roofs, walls and the ground.
+    /// - A position inside a fully enclosed vanilla "room" (<see cref="RoomRegistry"/>) gets zero wind.
+    ///   Cellars and greenhouses use the same detection. <c>ExitCount == 0</c> means that the room has no
+    ///   gap to open air. A greenhouse with a glass roof still reads bright on <c>OnlySunLight</c>, so the
+    ///   light falloff below would miss it. It has no opening, so air cannot move through it.
+    /// - Elsewhere, the factor follows a power curve on the sun exposure light level. 0 is fully enclosed,
+    ///   and <see cref="OcclusionLightThreshold"/> or more is fully open. A <see cref="OcclusionSharpness"/>
+    ///   above 1 keeps near-open spots near full speed and cuts hard only when a spot is mostly enclosed.
+    /// Outside loaded terrain, the method skips both lookups and treats the position as fully open. Both
+    /// lookups need chunk data. The world map wind overlay samples everywhere, mostly over unloaded chunks
+    /// that it cannot occlude.
     /// </summary>
     private double OcclusionFactor(Vec3d pos)
     {
@@ -267,22 +267,21 @@ public abstract class DynamicWindModCommon : ModSystem
 
     #region Climate hook
 
-    // Re-entrancy guard: the terrain-thermal term below calls TerrainTempFunc -> TerrainThermal ->
-    // GetClimateAt, which re-fires OnGetClimate. Without the guard, the call recurses until a stack overflow.
-    // A nested call skips the shift. The inner climate only derives the terrain temperature anomaly, so it
-    // must not carry the temperature delta of this mod.
+    // Re-entrancy guard. The terrain thermal term below calls TerrainTempFunc, which calls TerrainThermal, which
+    // calls GetClimateAt. That call fires OnGetClimate again. Without the guard, the call recurses until a
+    // stack overflow. A nested call skips the shift. The inner climate only derives the terrain temperature
+    // anomaly, so it must not carry the temperature delta of this mod.
     [ThreadStatic] private static bool inClimateHandler;
 
     /// <summary>
-    /// Pressure-cell air mass -> air temperature. Each system carries its own intrinsic warm/cold
-    /// character (<see cref="PressureCell.AirMassTemp"/>, set at spawn from birth latitude + season +
-    /// jitter) independent of whether it's a low or a high - a cold low and a warm high can both exist,
-    /// same as a polar low or a subtropical high in reality. Shifts local temperature up to
-    /// <see cref="FrontTemperatureMax"/> deg C toward that air mass's character; the
-    /// terrain-thermal field (warm dry land / cool deep water) adds a gentler shift up to
-    /// <see cref="ThermalTemperatureMax"/> deg C. Both terms are read from the same
-    /// synced <see cref="WindField"/> used everywhere else, so server and client agree. Worldgen base
-    /// climate is left untouched - only live ("now"/dated) lookups shift.
+    /// Converts the air mass of the pressure cells into an air temperature shift. Each system carries its own
+    /// warm or cold character (<see cref="PressureCell.AirMassTemp"/>). The spawn sets it from the birth
+    /// latitude, the season and a jitter. It does not depend on low or high. A cold low and a warm high can
+    /// both exist, like a real polar low or subtropical high. The air mass shifts the local temperature by up
+    /// to <see cref="FrontTemperatureMax"/> deg C toward its character. The terrain thermal field (warm dry
+    /// land, cool deep water) adds a smaller shift of up to <see cref="ThermalTemperatureMax"/> deg C. Both
+    /// terms come from the same synced <see cref="WindField"/> as everywhere else, so the server and the
+    /// client agree. The worldgen base climate does not change. Only live ("now" and dated) lookups shift.
     /// </summary>
     protected void OnGetClimate(ref ClimateCondition climate, BlockPos pos, EnumGetClimateMode mode, double totalDays)
     {
@@ -295,12 +294,12 @@ public abstract class DynamicWindModCommon : ModSystem
         {
             double totalHours = totalDays * Api.World.Calendar.HoursPerDay;
 
-            // Front term: blended air-mass character in [-1, 1] (independent of pressure sign).
+            // Front term. The blended air-mass character is in [-1, 1] and does not depend on the pressure sign.
             double t = Field.CellTemperatureAt(pos.X, pos.Z, totalHours);
             double frontDelta = FrontTemperatureMax * GameMath.Clamp(t, -1, 1);
 
-            // Terrain thermal term: + warm land / - cool water. TerrainThermal is already denominated in
-            // deg C, so this only normalizes its nominal amplitude to the configured maximum shift.
+            // Terrain thermal term: + for warm land, - for cool water. TerrainThermal already gives deg C, so
+            // this step only scales its nominal amplitude to the configured maximum shift.
             double thermalDelta = 0;
             if (Field.TerrainTempFunc != null)
             {
@@ -310,10 +309,10 @@ public abstract class DynamicWindModCommon : ModSystem
 
             climate.Temperature += (float)(frontDelta + thermalDelta);
 
-            // Humidity: blend vanilla's own Rainfall toward the terrain/pressure/noise-derived value, so
-            // everything that already reads live Rainfall (crop growth, farmland moisture, third-party
-            // mods' climate lookups, HUD Clock's Rainfall line) picks up dynamic humidity for free - see
-            // WindField.HumidityAt and "Real latitude"/humidity design notes in CLAUDE.md.
+            // Humidity. Blend the vanilla Rainfall toward the value from terrain, pressure and noise. Everything
+            // that already reads the live Rainfall then gets dynamic humidity with no extra code. This includes
+            // crop growth, farmland moisture, the climate lookups of other mods and the Rainfall line of HUD
+            // Clock. See WindField.HumidityAt and "Humidity" in CLAUDE.md.
             if (humidityActive)
             {
                 double humidity = Field.HumidityAt(pos.X, pos.Z, totalHours);

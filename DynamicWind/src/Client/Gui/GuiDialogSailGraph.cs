@@ -12,49 +12,49 @@ using Vintagestory.GameContent;
 namespace DynamicWind.Client.Gui;
 
 /// <summary>
-/// Cairo-drawn scrolling oscilloscope of the sailboat thrust MULT terms over time - the raw values added
-/// to/subtracted from the 1.0 baseline in <c>speed = vanillaSpeed * (1.0 + mult)</c> (see
-/// <see cref="SailboatWind.WindBoost"/>/<see cref="SailboatWind.AngleBoost"/>), sampled once per rendered
-/// frame over the last <see cref="WindowMs"/>. Exists because verifying the trim curve by re-running
-/// <c>.dwind sail</c> repeatedly while spinning/trimming is slow and hard to judge from numbers alone -
-/// this lets you watch all three values respond live, like a heart-rate monitor.
+/// Scrolling Cairo oscilloscope of the sailboat thrust mult terms over time. The mult terms are the raw
+/// values that the formula <c>speed = vanillaSpeed * (1.0 + mult)</c> adds to the 1.0 baseline (see
+/// <see cref="SailboatWind.WindBoost"/> and <see cref="SailboatWind.AngleBoost"/>). The dialog samples them
+/// once per rendered frame over the last <see cref="WindowMs"/>. A check of the trim curve with repeated
+/// <c>.dwind sail</c> calls during turns and trim changes is slow, and the numbers alone are hard to judge.
+/// This graph shows all three values change live, like a heart rate monitor.
 ///
-/// Plots the RAW mult terms, deliberately independent of <c>sailPosition</c> (furled/half/full) - NOT
-/// because half and full sail perform identically (vanilla's own base sail-force term already differs
-/// between them, linear in `sailPosition` before this mod's multiplier runs - see
-/// <see cref="SailboatWind.FactorForCosGamma"/>) but because this mod's own factor shouldn't ALSO scale by
-/// sail position on top of vanilla's already-correct baseline. An earlier version plotted the
-/// sailPosition-scaled factor anyway, which swung the combined line hard on every furl/unfurl even with
-/// wind and trim flat - read as "combined is broken" when it was just tracking furl state (and doubly
-/// penalized a half-raised sail: vanilla's halving plus this mod's).
+/// The graph plots the raw mult terms and does not scale them by <c>sailPosition</c> (furled, half, full).
+/// Half sail and full sail do not perform the same. The vanilla base sail force already differs between
+/// them, because it is linear in `sailPosition` before the multiplier of this mod runs (see
+/// <see cref="SailboatWind.FactorForCosGamma"/>). The factor of this mod must not scale by the sail position
+/// a second time. An earlier version plotted the factor scaled by sailPosition. The combined line then
+/// swung hard on every furl and unfurl, also with flat wind and trim. That looked like a bug in the combined
+/// term, but the line only followed the furl state. It also counted the half-sail penalty twice: the
+/// vanilla halving and the halving of this mod.
 ///
-/// The cyan "trim" line plots <see cref="SailboatWind.SailState.TrimMult"/>, which already reflects
-/// <see cref="SailboatWind.CrosswindBlendedAngleBoost"/> - so it can flatten toward
-/// <c>SailCrosswindEfficiency</c> as trim passes 45 deg, instead of swinging to a raw cosGamma extreme.
+/// The cyan "trim" line plots <see cref="SailboatWind.SailState.TrimMult"/>. That value already includes
+/// <see cref="SailboatWind.CrosswindBlendedAngleBoost"/>. Past a trim of 45 deg, the line can therefore
+/// flatten toward <c>SailCrosswindEfficiency</c> and does not swing to a raw cosGamma extreme.
 ///
-/// HUD dialog type (like the built-in tick profiler): never grabs input focus, so it stays open while
-/// actively steering/trimming with the mouse ungrabbed. Toggled only via <c>.dwind sailgraph</c> (no
-/// keybind), redrawn every frame while open (<see cref="OnRenderGUI"/>) since the point is watching it
-/// change live.
+/// The dialog is a HUD type, like the built-in tick profiler. It never takes input focus, so it stays open
+/// while the player steers and trims with the mouse released. Only <c>.dwind sailgraph</c> toggles it
+/// (no keybind). It draws again on every frame while open (<see cref="OnRenderGUI"/>), because its purpose
+/// is to show live changes.
 /// </summary>
 internal sealed class GuiDialogSailGraph : GuiDialog
 {
     private const int GraphWidth = 340;
     private const int GraphHeight = 204;
 
-    private const long WindowMs = 10_000; // width of the scrolling time window
+    private const long WindowMs = 10_000; // The width of the scrolling time window.
 
-    // Fixed rather than autoscaled: autoscaling let the combined line's larger swing visually flatten the
-    // wind/trim lines even though they were changing correctly. +-60% comfortably bounds the model's real
-    // range (worst case ~-50% at dead calm/dead headwind).
+    // The scale is fixed and not automatic. With an automatic scale, the larger swing of the combined line
+    // visually flattened the wind and trim lines, although they changed correctly. +-60% contains the real
+    // range of the model. The worst case is about -50% at dead calm and dead headwind.
     private const double MultAxisMin = -0.60;
     private const double MultAxisMax = 0.60;
 
-    // Secondary gridlines/labels at these levels, in addition to the 0% baseline.
+    // Secondary gridlines and labels at these levels, in addition to the 0% baseline.
     private static readonly double[] TickMarks = { -0.25, -0.10, 0.10, 0.25 };
 
-    // Distinct colors per line: green = wind-speed term, cyan = trim/angle term, orange = combined
-    // (unscaled either way, see class remarks).
+    // Each line has its own color. Green is the wind speed term, cyan is the trim (angle) term and orange is
+    // the combined term. No line is scaled by the sail position (see the class remarks).
     private static readonly double[] WindColor = { 0.45, 0.9, 0.45, 0.9 };
     private static readonly double[] TrimColor = { 0.4, 0.75, 1.0, 0.9 };
     private static readonly double[] CombinedColor = { 1.0, 0.6, 0.15, 0.95 };
@@ -68,8 +68,8 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         public Sample(long t, float wind, float trim, float combined) { T = t; Wind = wind; Trim = trim; Combined = combined; }
     }
 
-    // Queue, not List: samples are appended at the back and expired off the front every frame, needing
-    // O(1) removal-from-front rather than a shifting array.
+    // A Queue and not a List. Each frame adds samples at the back and removes expired samples at the front.
+    // A Queue removes from the front in O(1) and does not shift an array.
     private readonly Queue<Sample> samples = new();
 
     private void Expire(long now)
@@ -102,8 +102,8 @@ internal sealed class GuiDialogSailGraph : GuiDialog
             .Compose();
     }
 
-    /// <summary>Redraws every frame while open - a static custom-draw element (the default) only composes
-    /// once, which would freeze the plot at whatever it looked like on open.</summary>
+    /// <summary>Draws again on every frame while the dialog is open. A static custom-draw element (the
+    /// default) composes only once, so the plot would freeze at its look when the dialog opened.</summary>
     public override void OnRenderGUI(float deltaTime)
     {
         SingleComposer.GetCustomDraw("graph")?.Redraw();
@@ -129,18 +129,18 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         if (mount is not EntityBoat boat) status = "not sitting in a sailboat";
         else
         {
-            // Prefer the behavior's once-per-tick cache over recomputing: GetWindSpeedAt runs the whole
-            // OnGetWindSpeed hook chain (front excess, orographic, occlusion), and this draw runs every
-            // rendered frame while open - recomputing from scratch would triple up on that cost alongside
-            // SailboatWind.Postfix's own per-tick call.
+            // Use the cache of the behavior, which it fills once per tick. GetWindSpeedAt runs the whole
+            // OnGetWindSpeed hook chain (front excess, orographic, occlusion). This draw runs on every frame
+            // while the dialog is open. A full computation here would triple that cost, in addition to the
+            // call that SailboatWind.Postfix makes on each tick.
             EntityBehaviorSailTrim? trim = boat.GetBehavior<EntityBehaviorSailTrim>();
             diag = trim != null ? trim.LastState : SailboatWind.Evaluate(boat);
             if (!diag.Valid) status = "sailboat wind response disabled";
             else if (!diag.AngleModel) status = "legacy heading model active (no sail angle)";
         }
 
-        // Only sample while the model is actually applicable - a gap in the scrolling lines correctly
-        // shows "not tracked right now" rather than holding the last value flat.
+        // Sample only while the model applies. A gap in the scrolling lines then shows that no value is
+        // tracked at the moment. A flat line at the last value would be misleading.
         if (status == null)
         {
             samples.Enqueue(new Sample(now, (float)diag.WindMult, (float)diag.TrimMult, (float)diag.CombinedMult));
@@ -200,13 +200,13 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         ctx.SetSourceRGBA(1, 1, 1, 0.3);
         ctx.LineWidth = 1.0;
 
-        // 0% baseline - the more prominent gridline (vanilla's own unmodified thrust).
+        // The 0% baseline is the strongest gridline. It is the unmodified vanilla thrust.
         double yZero = py(0.0);
         ctx.MoveTo(marginL, yZero);
         ctx.LineTo(marginL + plotW, yZero);
         ctx.Stroke();
 
-        // Secondary tick gridlines at -25%, -10%, 10%, 25%, each fainter and labeled.
+        // Secondary gridlines at -25%, -10%, 10% and 25%, each fainter and with a label.
         ctx.SetSourceRGBA(1, 1, 1, 0.12);
         foreach (double tick in TickMarks)
         {

@@ -16,9 +16,10 @@ using Vintagestory.API.Server;
 namespace DynamicWind;
 
 /// <summary>
-/// Server side: owns the pressure-system simulation, is the authoritative source of config + wind
-/// field, syncs both to clients, applies the server-side Harmony patches (windmills, sailboats,
-/// weather coupling), and applies orographic terrain correction via Algernons Terrain Sampler.
+/// Server side of the mod. It owns the pressure system simulation and is the authoritative source of the
+/// config and the wind field. It syncs both to the clients. It applies the server-side Harmony patches
+/// (windmills, sailboats, weather coupling). It applies the orographic terrain correction through
+/// Algernons Terrain Sampler.
 /// </summary>
 public class DynamicWindModServer : DynamicWindModCommon
 {
@@ -40,7 +41,8 @@ public class DynamicWindModServer : DynamicWindModCommon
         DynamicWindRuntime.ServerField = Field;
         DynamicWindRuntime.ServerConfig = Config;
 
-// Algernons Terrain Sampler is a hard dependency (see modinfo.json), not actually Windows-only
+// Algernons Terrain Sampler is a hard dependency (see modinfo.json). The platform warning is wrong, because the code is
+// not Windows-only.
 #pragma warning disable CA1416
         sampler = api.ModLoader.GetModSystem<TerrainSamplerMod>();
         if (sampler == null)
@@ -52,7 +54,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         SetupTerrainHumidityFunc(api);
         if (sampler != null)
         {
-            // Algernons Terrain Sampler gives terrain height at any coordinate without chunk gen.
+            // Algernons Terrain Sampler gives the terrain height at any coordinate, with no chunk generation.
             var heightCache = new ThermalCache((x, z, _) => sampler.GetBlockColumnHeight((int)x, (int)z), tile: 8.0, bucketHours: 1e9);
             Field.TerrainHeightFunc = (x, z) => heightCache.Get(x, z, 0);
         }
@@ -64,8 +66,8 @@ public class DynamicWindModServer : DynamicWindModCommon
         {
             SetupWorldGeometry(api);
             sim.Load();
-            // Prime the player snapshot before the sim thread's very first tick so it doesn't run
-            // despawn/spawn logic against an empty player list.
+            // Fill the player snapshot before the first tick of the simulation thread. Otherwise that tick
+            // runs the despawn and spawn logic against an empty player list.
             sim.CapturePlayerSnapshot();
             sim.Start();
         };
@@ -84,8 +86,8 @@ public class DynamicWindModServer : DynamicWindModCommon
         SailboatWind.Apply(harmony, Mod.Logger);
         WeatherCoupling.Apply(harmony, Mod.Logger);
 
-        // Optional: Immersive Body Temperature's humidity/wetness compat, only entered if that mod is
-        // loaded (soft dependency, no modinfo entry - resolved entirely via AccessTools).
+        // Optional humidity and wetness compat with Immersive Body Temperature. The code enters it only if
+        // that mod is loaded. It is a soft dependency with no modinfo entry, and AccessTools finds all members.
         if (api.ModLoader.IsModEnabled(ImmersiveBodyTemperatureCompat.ModId) && Config.HumidityBodyTempCompatEnabled)
         {
             ImmersiveBodyTemperatureCompat.Apply(harmony, Mod.Logger);
@@ -100,20 +102,20 @@ public class DynamicWindModServer : DynamicWindModCommon
 
     #region Tick and Sync
 
-    // The actual simulation now runs on its own dedicated thread (see WindFieldSimulation.Start); this
-    // main-thread tick only refreshes the player-position snapshot the sim thread reads (main-thread-only
-    // safe, since AllOnlinePlayers can mutate concurrently with player join/leave) and broadcasts the
-    // synced state to clients.
+    // The simulation runs on its own dedicated thread (see WindFieldSimulation.Start). This main-thread tick
+    // does two things. It refreshes the snapshot of player positions that the simulation thread reads. Only
+    // the main thread can do this safely, because AllOnlinePlayers changes when players join or leave. It
+    // also broadcasts the synced state to the clients.
     private void OnServerTick(float dt)
     {
         sim.CapturePlayerSnapshot();
         SyncTerrainGrids();
         double now = sapi.World.Calendar.TotalHours;
 
-        // Fronts are a pure, deterministic function of the synced pressure cells, so the client computes
-        // them itself for the overlay; precipitation is coupled directly at GetRainCloudness (see
-        // WeatherCoupling), so the server no longer needs to compute fronts here.
-        bool heartbeat = now - lastBroadcastHours > 0.25; // ~ every 15 game-minutes
+        // Fronts are a pure, deterministic function of the synced pressure cells, so the client computes them
+        // for the overlay. WeatherCoupling couples precipitation directly in GetRainCloudness. The server
+        // therefore does not compute fronts here.
+        bool heartbeat = now - lastBroadcastHours > 0.25; // About every 15 game minutes.
         if (sim.TakeDirty() || heartbeat)
         {
             lastBroadcastHours = now;
@@ -121,16 +123,17 @@ public class DynamicWindModServer : DynamicWindModCommon
         }
     }
 
-    // Per-player center (world x, z) of the terrain window last sent; a uid in `terrainGridPending` has a
-    // build in flight. Main-thread only, except the build itself, which runs on the thread pool.
+    // For each player, the center (world x, z) of the last terrain window that the server sent. A uid in
+    // `terrainGridPending` has a build in progress. Only the main thread uses these maps. The build itself
+    // runs on the thread pool.
     private readonly Dictionary<string, (double X, double Z)> terrainGridSent = new();
     private readonly HashSet<string> terrainGridPending = new();
 
     /// <summary>
-    /// Keeps each player's terrain window fresh: sends one when they have none, and again once they stray
-    /// <see cref="TerrainHeightGrid.ResendDistance"/> from its center. Skipped when orographic wind is off
-    /// or there is no sampler. Sampling runs off the main thread (the sim thread already calls the sampler
-    /// the same way); the packet is queued back to the main thread to send.
+    /// Keeps the terrain window of each player current. It sends a window to a player who has none. It sends a
+    /// new one when the player moves <see cref="TerrainHeightGrid.ResendDistance"/> from its center. The method
+    /// does nothing if orographic wind is off or no sampler exists. The sampling runs off the main thread, as
+    /// the simulation thread already calls the sampler. The main thread then gets the packet and sends it.
     /// </summary>
     private void SyncTerrainGrids()
     {
@@ -161,7 +164,7 @@ public class DynamicWindModServer : DynamicWindModCommon
                 {
                     terrainGridPending.Remove(uid);
                     if (grid == null) return;
-                    // Player may have left; Resend rules above handle everything else.
+                    // The player can be gone. The resend rules above handle every other case.
                     IServerPlayer? target = sapi.World.PlayerByUid(uid) as IServerPlayer;
                     if (target == null || target.ConnectionState != EnumClientState.Playing) return;
                     terrainGridSent[uid] = grid.Centre;
@@ -181,13 +184,13 @@ public class DynamicWindModServer : DynamicWindModCommon
 
     private void OnPlayerDisconnect(IServerPlayer player)
     {
-        // The map keeps no entry for a player who left. A rejoin sends a fresh window anyway.
+        // The map keeps no entry for a player who left. A rejoin sends a new window.
         terrainGridSent.Remove(player.PlayerUID);
     }
 
     private void OnPlayerJoin(IServerPlayer player)
     {
-        terrainGridSent.Remove(player.PlayerUID); // fresh client: needs a window even if one was sent before
+        terrainGridSent.Remove(player.PlayerUID); // A new client needs a window, also if the server sent one before.
         ServerChannel.SendPacket(Config, player);
         ServerChannel.SendPacket(sim.Snapshot(), player);
     }
@@ -197,7 +200,7 @@ public class DynamicWindModServer : DynamicWindModCommon
         if (!fromPlayer.HasPrivilege(Privilege.controlserver))
         {
             Mod.Logger.Notification("[dynamicwind] Rejected config change from non-privileged player {0}; reverting.", fromPlayer.PlayerName);
-            ServerChannel.SendPacket(Config, fromPlayer); // revert their client
+            ServerChannel.SendPacket(Config, fromPlayer); // Reverts the edit on that client.
             return;
         }
         if (packet?.Config == null) return;

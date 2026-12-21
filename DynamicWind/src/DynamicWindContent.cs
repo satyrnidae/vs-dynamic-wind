@@ -7,9 +7,9 @@ using Vintagestory.API.Common;
 namespace DynamicWind;
 
 /// <summary>
-/// Universal content registration (loads on both sides, unlike the field/sim systems). Registers the
-/// mod's block/block entity classes referenced by blocktype JSON, plus the entity behaviors its asset
-/// patches attach to vanilla entities.
+/// Registers content on both sides, unlike the field and simulation systems. It registers the block and
+/// block entity classes that the blocktype JSON names. It also registers the entity behaviors that the
+/// asset patches of the mod attach to vanilla entities.
 /// </summary>
 public class DynamicWindContent : ModSystem
 {
@@ -20,7 +20,7 @@ public class DynamicWindContent : ModSystem
         api.RegisterBlockEntityClass("BlockEntityRotorvane", typeof(BlockEntityRotorvane));
         api.RegisterBlockClass("BlockMapleLeaves", typeof(BlockMapleLeaves));
 
-        // Attached to the vanilla sailboat by assets/dynamicwind/patches/boat-sailed-sailtrim.json.
+        // assets/dynamicwind/patches/boat-sailed-sailtrim.json attaches this behavior to the vanilla sailboat.
         api.RegisterEntityBehaviorClass(EntityBehaviorSailTrim.Code, typeof(EntityBehaviorSailTrim));
     }
 }

@@ -21,7 +21,7 @@ public class WindFieldHelpersTests
     {
         var bias = new WindField.FrontRegimeBias { Cold = 1, Warm = 3 };
 
-        // (1 x 2.0 + 3 x 1.0) / 4
+        // The expected mean is (1 x 2.0 + 3 x 1.0) / 4.
         Assert.Equal(1.25, bias.WeightedMean(occluded: 9, cold: 2, warm: 1, stationary: 9), 9);
     }
 

@@ -16,10 +16,10 @@ using Vintagestory.GameContent;
 
 namespace DynamicWind;
 
-/// <summary>Server debug/inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c>, <c>/dwind sail</c>.
-/// Client-side counterparts (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) live in
-/// <c>Client/SailDiagnosticsCommands</c> - separate command trees since server (<c>/</c>) and client (<c>.</c>) chat
-/// commands are registered on different APIs, but bundled under the same <c>dwind</c> root name for parity.</summary>
+/// <summary>Server debug and inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c> and
+/// <c>/dwind sail</c>. The client commands (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) are in
+/// <c>Client/SailDiagnosticsCommands</c>. Server (<c>/</c>) and client (<c>.</c>) chat commands register
+/// on different APIs, so the trees are separate. Both use the same <c>dwind</c> root name for consistency.</summary>
 internal static class DynamicWindCommands
 {
     #region Registration
@@ -55,7 +55,7 @@ internal static class DynamicWindCommands
         double th = api.World.Calendar.TotalHours;
         Vec2d w = field.WindAt(e.Pos.X, e.Pos.Z, th);
         double mag = w.Length();
-        double bearing = Math.Atan2(w.Y, w.X) * GameMath.RAD2DEG; // 0 = East(+X), 90 = South(+Z)
+        double bearing = Math.Atan2(w.Y, w.X) * GameMath.RAD2DEG; // 0 = East (+X), 90 = South (+Z).
         double pressure = field.PressureAt(e.Pos.X, e.Pos.Y, e.Pos.Z, th);
 
         var sb = new StringBuilder();
@@ -76,10 +76,10 @@ internal static class DynamicWindCommands
     #region Sail Command
 
     /// <summary>
-    /// Reports the whole sail-trim chain for the boat the caller is sitting on, so a broken control traces
-    /// to a specific link rather than a guess: is the behavior attached (entity patch applied), is the
-    /// baked <c>rotatesail</c> swing animation active (shape patch applied), and is the angle actually
-    /// moving when a key is held. Server-side state only - the client runs its own copy for rendering.
+    /// Reports the full sail trim chain for the boat that the caller sits in. A broken control then points to
+    /// one link. The report shows if the behavior is attached (the entity patch applied), if the baked
+    /// <c>rotatesail</c> swing animation is active (the shape patch applied), and if the angle moves while
+    /// a key is held. It shows only the server state. The client runs its own copy for rendering.
     /// </summary>
     private static TextCommandResult Sail(TextCommandCallingArgs args, ICoreServerAPI api, DynamicWindConfig config)
     {

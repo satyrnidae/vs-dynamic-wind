@@ -8,26 +8,25 @@ using Vintagestory.API.Common;
 namespace DynamicWind.Client;
 
 /// <summary>
-/// Optional integration with the <c>configlib</c> mod, isolated here so the only code that touches
-/// ConfigLib types lives in one class. The CLR resolves a method's type references when it is first
-/// JIT-compiled, so as long as <see cref="TryRegister"/> is never called when ConfigLib is absent
-/// (guarded by <c>IsModEnabled</c> in <see cref="DynamicWindModClient"/>), the missing
-/// <c>configlib.dll</c> can't cause a type-load failure - a genuinely optional dependency with no
-/// modinfo entry.
+/// Optional integration with the <c>configlib</c> mod. This class is the only code that uses ConfigLib
+/// types. The CLR resolves the type references of a method when it first compiles that method. The mod
+/// calls <see cref="TryRegister"/> only if ConfigLib is present (the <c>IsModEnabled</c> check in
+/// <see cref="DynamicWindModClient"/>). A missing <c>configlib.dll</c> therefore cannot cause a type-load
+/// failure. The dependency is optional and has no modinfo entry.
 ///
-/// Config is server-authoritative, so a GUI edit does NOT apply locally; it sends a privileged
-/// request to the server, which validates, applies, and broadcasts the result back (handled by the
-/// client's normal config-sync path). In singleplayer the host is privileged, so it round-trips
-/// immediately.
+/// The config is server-authoritative, so a GUI edit does not apply locally. The GUI sends a privileged
+/// request to the server. The server validates the request, applies it and broadcasts the result. The
+/// normal config sync path of the client receives it. In singleplayer, the host is privileged, so the
+/// round trip completes at once.
 /// </summary>
 internal static class DynamicWindConfigLib
 {
     public const string ConfigLibModId = "configlib";
 
-    /// <param name="requestServerApply">Invoked when the user edits a setting; should send the config to the
+    /// <param name="requestServerApply">Called when the user edits a setting. It must send the config to the
     /// server.</param>
-    /// <param name="applyLocal">Invoked to apply the config object to local state (pull-once / on ConfigLib server
-    /// sync).</param>
+    /// <param name="applyLocal">Called to apply the config object to the local state, once at start and on
+    /// each ConfigLib server sync.</param>
     public static void TryRegister(ICoreAPI api, DynamicWindConfig config, Action requestServerApply, Action applyLocal, ILogger logger)
     {
         ConfigLibModSystem configLib = api.ModLoader.GetModSystem<ConfigLibModSystem>();
@@ -35,12 +34,12 @@ internal static class DynamicWindConfigLib
 
         string domain = DynamicWindModCommon.Domain;
 
-        // Deliberately NOT DynamicWindModCommon.ConfigFileName: ConfigLib resolves its own `path` to
-        // the exact same ModConfig/<file> location that this mod's LoadModConfig/StoreModConfig use. In
-        // singleplayer the server round-trip (see DynamicWindModServer.OnConfigUpdateRequest) writes
-        // that file on every settings change with whatever it has in memory for the clientside-only
-        // (ProtoIgnore, never transmitted) properties - near-instantly clobbering whatever ConfigLib
-        // just wrote for those properties and reverting them once something re-reads the file.
+        // This name must differ from DynamicWindModCommon.ConfigFileName. ConfigLib resolves its own `path`
+        // to the same ModConfig/<file> location that LoadModConfig and StoreModConfig of this mod use. In
+        // singleplayer, the server round trip (see DynamicWindModServer.OnConfigUpdateRequest) writes that
+        // file on every settings change. It writes the values in memory for the client-only properties
+        // (ProtoIgnore, never sent). That write replaces the values that ConfigLib just wrote for those
+        // properties, and the next read of the file reverts them.
         configLib.RegisterCustomManagedConfig(
             domain,
             config,
@@ -48,8 +47,8 @@ internal static class DynamicWindConfigLib
             onSyncedFromServer: applyLocal,
             onSettingChanged: _ => requestServerApply());
 
-        // ConfigLib pushes parsed file values into the object only on later edits, not at registration,
-        // so pull them in once now and apply locally.
+        // ConfigLib writes the parsed file values into the object only on later edits, not at registration.
+        // The code therefore reads them once now and applies them locally.
         configLib.GetConfig(domain)?.AssignSettingsValues(config);
         applyLocal();
 

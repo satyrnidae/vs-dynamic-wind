@@ -5,12 +5,13 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Utils;
 
 /// <summary>
-/// Shared color palette for weather-front vector rendering (<see cref="DynamicWind.Client.MapLayers.FrontMapLayer"/>).
-/// Both <see cref="ColdBlue"/> and <see cref="WarmCrimson"/> are the same cobalt/crimson used to tint
-/// high/low-pressure wind arrows (<c>WindArrowMapLayer.HighColor</c>/<c>LowColor</c>) - fronts sit on the
-/// same pressure cells, so these are deliberate shared constants, not a coincidence. <see cref="OccludedPurple"/>
-/// is <see cref="ColdBlue"/> and <see cref="WarmCrimson"/> component-averaged, approximating the deep
-/// alizarin purple a real cold + warm front mix reads as.
+/// Shared color palette for the vector rendering of weather fronts
+/// (<see cref="DynamicWind.Client.MapLayers.FrontMapLayer"/>). <see cref="ColdBlue"/> and
+/// <see cref="WarmCrimson"/> are the same cobalt and crimson that tint the wind arrows of highs and lows
+/// (<c>WindArrowMapLayer.HighColor</c>/<c>LowColor</c>). Fronts sit on the same pressure cells, so the
+/// shared values are intentional. <see cref="OccludedPurple"/> is the component average of
+/// <see cref="ColdBlue"/> and <see cref="WarmCrimson"/>. It approximates the deep alizarin purple of a real
+/// occluded front.
 /// </summary>
 public static class FrontColors
 {

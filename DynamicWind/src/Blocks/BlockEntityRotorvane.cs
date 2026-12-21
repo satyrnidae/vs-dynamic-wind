@@ -12,37 +12,37 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Rotorvane block entity: a weathervane variant whose "rotating" assembly carries a 12-bladed fan
-/// (<c>spinner</c>) in lieu of the usual arrow. The static post + compass letters (<c>stationary</c>)
-/// are baked into the block model as usual (handled by <see cref="BlockEntityVaneBase"/>). The spinner +
-/// mast (<c>rotating</c> minus <c>spinner</c>) turn to face the wind exactly like
-/// <see cref="BlockEntityWeathervane"/>, and the <c>spinner</c> is tesselated separately so
-/// <see cref="RotorvaneRenderer"/> can additionally spin it about its own hub axis at a rate driven by
-/// wind speed, independent of the yaw that points the assembly downwind.
+/// Rotorvane block entity. A rotorvane is a weathervane variant. Its "rotating" assembly carries a
+/// 12-bladed fan (<c>spinner</c>) in place of the arrow. <see cref="BlockEntityVaneBase"/> bakes the static
+/// post and compass letters (<c>stationary</c>) into the block model, as usual. The spinner and the mast
+/// (<c>rotating</c> without <c>spinner</c>) turn to face the wind, as <see cref="BlockEntityWeathervane"/>
+/// does. The <c>spinner</c> is a separate mesh, so <see cref="RotorvaneRenderer"/> can also spin it about
+/// its own hub axis. Wind speed sets the spin rate, independently of the yaw that points the assembly
+/// downwind.
 /// </summary>
 public class BlockEntityRotorvane : BlockEntityVaneBase
 {
-    // Rotating assembly minus the spinner (tesselated and spun separately).
+    // The rotating assembly without the spinner. The spinner has its own mesh and its own spin.
     private static readonly string[] AssemblyElements = { "rotating/topper", "rotating/rod", "rotating/arrow/*" };
     private static readonly string[] SpinnerElements = { "rotating/spinner/*" };
 
-    // Element coordinates are relative to their immediate parent's rotationOrigin (each zero-size locator
-    // is a new local frame, like a bone hierarchy), so the spinner's ABSOLUTE hub position is its own
-    // rotationOrigin ([5.375, 4.15, 0]) plus its parent "rotating" locator's rotationOrigin ([8, 8, 8]) =
-    // [13.375, 12.15, 8], normalized (/16) to the 0-1 block-space the mesh/renderer matrices use. The
-    // spinner's own un-accumulated origin would spin the fan about a point near the block's corner.
+    // Element coordinates are relative to the rotationOrigin of the direct parent. Each zero-size locator
+    // starts a new local frame, as in a bone hierarchy. The absolute hub position of the spinner is
+    // therefore its own rotationOrigin ([5.375, 4.15, 0]) plus the rotationOrigin of its parent "rotating"
+    // locator ([8, 8, 8]), which is [13.375, 12.15, 8]. The value is divided by 16 into the 0-1 block space
+    // of the mesh and renderer matrices. The local origin alone would spin the fan near a block corner.
     private static readonly Vec3f SpinnerPivot = new(13.375f / 16f, 12.15f / 16f, 8f / 16f);
 
-    private const float MaxVolume = 0.25f; // sound asset is authored for 100% wind speed at full volume
+    private const float MaxVolume = 0.25f; // The sound asset targets 100% wind speed at full volume.
     private const float MinPitch = 0.6f;
     private const float MaxPitch = 1.4f;
     private const int SoundUpdateMs = 150;
 
-    // Former DynamicWindConfig tunable, now a fixed constant (see DynamicWindConfig's class remarks).
+    // This was a DynamicWindConfig setting and is now a fixed constant (see the class remarks of DynamicWindConfig).
     private const float RotorvaneSpeedMult = 24f;
-    // Raw wind speed (and GetDirectionalMod, which depends on the still-swinging assembly yaw) is noisy
-    // tick-to-tick, especially in gusts - easing pitch and volume toward target instead of snapping keeps
-    // the whirring from warbling.
+    // The raw wind speed changes noisily from tick to tick, especially in gusts. GetDirectionalMod also
+    // changes, because it depends on the yaw of the swinging assembly. The pitch and the volume therefore
+    // ease toward the target and do not snap, so the whirring sound does not warble.
     private const float PitchEaseRatePerSecond = 2f;
     private const float VolumeEaseRatePerSecond = 2f;
 
@@ -83,8 +83,8 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
         sound.Start();
     }
 
-    /// <summary>Volume/pitch track wind strength continuously rather than starting/stopping the loop, so a
-    /// calm spell just fades it to silence instead of an audible restart click.</summary>
+    /// <summary>The volume and the pitch follow the wind strength continuously. The loop does not stop and
+    /// start, so a calm period fades the sound to silence with no audible restart click.</summary>
     private void UpdateSound(float dt)
     {
         if (sound == null || sound.IsDisposed) return;
@@ -105,12 +105,11 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
         sound.SetPitch(currentPitch);
     }
 
-    /// <summary>The tick listener driving <see cref="UpdateSound"/> stops firing while the game is paused
-    /// (single-player pause suspends the client's own game tick along with the internal server it's
-    /// stepping), so relying on that listener to notice <c>IsGamePaused</c> and pause the loop never runs -
-    /// the sound keeps looping into the frozen background. The engine's own pause/resume event fires
-    /// directly from <c>ClientMain.PauseGame</c>, independent of the tick loop, so it still reaches this
-    /// handler.</summary>
+    /// <summary>The tick listener that drives <see cref="UpdateSound"/> stops while the game is paused. A
+    /// singleplayer pause stops the game tick of the client and the internal server that it steps. A check of
+    /// <c>IsGamePaused</c> in that listener therefore never runs, and the sound loops on behind the frozen
+    /// game. The pause and resume event of the engine fires directly from <c>ClientMain.PauseGame</c>,
+    /// outside the tick loop, so it reaches this handler.</summary>
     private void OnPauseResume(bool isPaused)
     {
         if (sound == null || sound.IsDisposed) return;
@@ -145,20 +144,22 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
 
     #region Wind query API
 
-    /// <summary>Angular speed (radians/s) the spinner should turn at: wind strength scaled by how well the
-    /// assembly's current facing catches the wind (see <see cref="GetDirectionalMod"/>) - head-on toward
-    /// the wind spins it forward at full rate, facing away reverses it. Takes the values that the caller
-    /// already sampled with <see cref="BlockEntityVaneBase.SampleWind"/>.</summary>
+    /// <summary>Returns the angular speed in radians per second for the spinner. The value is the wind
+    /// strength, scaled by how well the current facing of the assembly catches the wind (see
+    /// <see cref="GetDirectionalMod"/>). A head-on facing spins the fan forward at the full rate. A facing
+    /// away from the wind reverses it. The caller passes the values from <see
+    /// cref="BlockEntityVaneBase.SampleWind"/>.</summary>
     public float GetSpinSpeed(float targetYaw, double windSpeed)
     {
         float speed = (float)windSpeed * RotorvaneSpeedMult;
         return speed * GetDirectionalMod(targetYaw);
     }
 
-    /// <summary>Cosine of the angle between the assembly's current (eased) yaw and the yaw it's swinging
-    /// toward: +1 when fully caught up and facing the wind head-on, 0 when perpendicular (stalled), -1 when
-    /// still facing the opposite way (spins backwards) - same head-on/perpendicular/reversed convention the
-    /// windmill rotor patch uses. 1 (no modulation) when calm/occluded, since speed is already 0 then.</summary>
+    /// <summary>Returns the cosine of the angle between the current eased yaw of the assembly and its target
+    /// yaw. The value is +1 when the assembly faces the wind head-on, 0 when it is perpendicular (stalled),
+    /// and -1 when it still faces the opposite way (it spins backwards). The windmill rotor patch uses the
+    /// same convention. If the wind is calm or occluded, the value is 1 (no change), because the speed is
+    /// already 0.</summary>
     private float GetDirectionalMod(float target)
     {
         if (renderer is not RotorvaneRenderer rotorRenderer) return 1f;

@@ -8,16 +8,16 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Client.Render;
 
 /// <summary>
-/// Renders the rotating parts of a rotorvane: the arrow/mast assembly eases its yaw toward the wind
-/// bearing exactly like <see cref="WeathervaneRenderer"/>, while the 12-bladed spinner additionally spins
-/// about its own hub axis (the shape's local X axis at the spinner locator) at a rate driven by wind
-/// speed. The spinner's blades sweep the shape's local Y-Z plane (see rotorvane.json - each blade is
-/// placed via <c>rotationX</c>), so spinning it is a second RotateX applied about the hub pivot BEFORE the
-/// shared yaw, rather than composed with it.
+/// Renders the rotating parts of a rotorvane. The arrow and mast assembly eases its yaw toward the wind
+/// bearing, as <see cref="WeathervaneRenderer"/> does. The 12-bladed spinner also spins about its own hub
+/// axis, which is the local X axis of the shape at the spinner locator. Wind speed sets the spin rate.
+/// The blades sweep the local Y-Z plane of the shape, because rotorvane.json places each blade with
+/// <c>rotationX</c>. The spin is therefore a second RotateX about the hub pivot. The renderer applies it
+/// before the shared yaw and does not compose it with the yaw.
 /// </summary>
 public class RotorvaneRenderer : VaneRendererBase
 {
-    // Eased, not snapped, so gusty wind readings don't make the spinner visibly jerk speed up/down.
+    // The spin rate eases and does not snap, so gusty wind readings do not make the spinner jerk.
     private const float SpinSpeedEaseRatePerSecond = 2f;
 
     private readonly BlockEntityRotorvane be;
@@ -29,8 +29,8 @@ public class RotorvaneRenderer : VaneRendererBase
     private float currentSpinSpeed;
     private readonly TurnSqueakSound turnSqueak;
 
-    /// <summary>The assembly's current eased yaw (radians); read by <see cref="BlockEntityRotorvane"/> to
-    /// derive the facing-direction spin/pitch modulator from how far it still lags the true wind bearing.</summary>
+    /// <summary>The current eased yaw of the assembly, in radians. <see cref="BlockEntityRotorvane"/> reads
+    /// it. The lag behind the true wind bearing sets the spin and pitch modulator for the facing.</summary>
     public float CurrentYaw => currentYaw;
 
     public RotorvaneRenderer(ICoreClientAPI capi, BlockEntityRotorvane be, Vec3f spinnerPivot) : base(capi, be.Pos.ToVec3d())

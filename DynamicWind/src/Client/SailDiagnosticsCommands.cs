@@ -11,9 +11,9 @@ using Vintagestory.API.Config;
 
 namespace DynamicWind.Client;
 
-/// <summary>Client-side sail trim diagnostics (<c>.dwind sail</c>, <c>.dwind sailgraph</c>). Trim input
-/// itself is <c>SailboatWind.HandleCtrlTrim</c> (Ctrl+A/D repurposing the tiller's own turn keys) - not
-/// handled here.</summary>
+/// <summary>Client-side sail trim diagnostics (<c>.dwind sail</c>, <c>.dwind sailgraph</c>). This class
+/// does not handle trim input. <c>SailboatWind.HandleCtrlTrim</c> handles it, with Ctrl+A/D on the turn
+/// keys of the tiller.</summary>
 internal sealed class SailDiagnosticsCommands
 {
     private readonly ICoreClientAPI capi;
@@ -26,21 +26,21 @@ internal sealed class SailDiagnosticsCommands
 
     public void Register()
     {
-        // Client-side command tree, bundled under the same "dwind" root as the server's `/dwind` (see
-        // DynamicWindCommands) but invoked with "." since these are client-only (no round trip) - the
-        // client and server chat command registries are entirely separate, so the shared root name is
-        // just for parity, not a literal shared namespace.
+        // Client-side command tree. It uses the same "dwind" root as the server command `/dwind` (see
+        // DynamicWindCommands). The player starts it with ".", because it runs on the client only, with no
+        // round trip. The client and the server have separate chat command registries. The shared root
+        // name is only for consistency and is not a shared namespace.
         capi.ChatCommands.Create("dwind")
             .WithDescription(Lang.Get("dynamicwind:command-description"))
-            // Client-side twin of `/dwind sail`. The server command can only see the server's copy of the
-            // state; rendering happens here, so a sail that reports a moving angle yet visibly does not
-            // budge can only be diagnosed from this side. Invoked as ".dwind sail".
+            // Client-side twin of `/dwind sail`, started as ".dwind sail". The server command sees only the
+            // server copy of the state. Rendering happens on the client, so only this side can diagnose a sail
+            // that reports a moving angle but does not move on screen.
             .BeginSubCommand("sail")
                 .WithDescription(Lang.Get("dynamicwind:command-sail-description"))
                 .HandleWith(_ => ClientDiagnostics())
             .EndSubCommand()
-            // Live Cairo-drawn plot of the trim curve - see GuiDialogSailGraph. Built lazily on first
-            // toggle (not in the constructor) since most players will never open it.
+            // Live Cairo plot of the trim curve (see GuiDialogSailGraph). The command builds the dialog at the
+            // first toggle and not in the constructor, because most players never open it.
             .BeginSubCommand("sailgraph")
                 .WithDescription(Lang.Get("dynamicwind:command-sailgraph-description"))
                 .HandleWith(_ =>

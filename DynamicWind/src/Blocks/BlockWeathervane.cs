@@ -6,17 +6,17 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Weathervane block. A weathervane needs something to stand on, so it may only be placed when the
-/// block directly below presents a solid top surface over at least the central 2x2 voxels of the face.
-/// The check is delegated to the supporting block's <see cref="Block.CanAttachBlockAt"/> with an
-/// attachment area covering those center voxels (exactly how vanilla floor-standing decorations - oil
-/// lamps, lanterns - gate placement), so chiseled/partial blocks are evaluated voxel-precisely while
-/// ordinary full blocks fall back to their <c>SideSolid[UP]</c> flag.
+/// Weathervane block. A weathervane needs a support. The player can place it only if the block directly
+/// below has a solid top surface over at least the central 2x2 voxels of the face. The supporting block
+/// does the check through <see cref="Block.CanAttachBlockAt"/>, with an attachment area that covers those
+/// center voxels. Vanilla floor decorations, for example oil lamps and lanterns, use the same check. The
+/// check is therefore exact to the voxel for chiseled and partial blocks. A normal full block uses its
+/// <c>SideSolid[UP]</c> flag.
 /// </summary>
 public class BlockWeathervane : Block
 {
-    // Central 2x2 voxels of the 16x16 top face (voxels 7 and 8 on each axis), at the very top layer.
-    // Coordinates are in voxel dimensions (0..16); see Block.CanAttachBlockAt's attachmentArea param.
+    // The central 2x2 voxels of the 16x16 top face (voxels 7 and 8 on each axis), in the top layer.
+    // The coordinates are in voxels (0..16). See the attachmentArea parameter of Block.CanAttachBlockAt.
     private static readonly Cuboidi CenterTopArea = new(8, 15, 8, 9, 16, 9);
 
     public override bool CanPlaceBlock(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel, ref string failureCode)
@@ -33,9 +33,9 @@ public class BlockWeathervane : Block
     }
 
     /// <summary>
-    /// When the supporting block below changes, "pop" the weathervane (break + drop as an item) if it no
-    /// longer presents the required central 2x2 solid top - e.g. the block is removed, or its top voxels
-    /// are chiseled away. Same self-dropping behavior as torches/lanterns
+    /// If the supporting block below changes and no longer has the central 2x2 solid top, the weathervane
+    /// breaks and drops as an item. This occurs, for example, if a player removes the block or chisels away
+    /// its top voxels. Torches and lanterns drop themselves in the same way
     /// (<c>BlockGroundAndSideAttachable.OnNeighbourBlockChange</c>).
     /// </summary>
     public override void OnNeighbourBlockChange(IWorldAccessor world, BlockPos pos, BlockPos neibpos)
@@ -46,8 +46,8 @@ public class BlockWeathervane : Block
             base.OnNeighbourBlockChange(world, pos, neibpos);
     }
 
-    /// <summary>True if the block directly below supports a weathervane (solid over the central 2x2 of its top
-    /// face).</summary>
+    /// <summary>Returns true if the block directly below can support a weathervane. The block must be solid
+    /// over the central 2x2 voxels of its top face.</summary>
     private bool HasSupport(IBlockAccessor blockAccessor, BlockPos pos)
     {
         BlockPos below = pos.DownCopy();

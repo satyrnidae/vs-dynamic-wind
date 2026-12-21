@@ -42,14 +42,14 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
     private int arrowTexId;
     private readonly Matrixf mvMat = new();
 
-    // Pressure tint endpoints (arrow art is grayscale; rgbaIn multiplies it).
-    private static readonly Vec4f LowColor = FrontColors.WarmCrimson; // shared with warm-front rendering
-    private static readonly Vec4f HighColor = FrontColors.ColdBlue; // shared with cold-front rendering
+    // End colors of the pressure tint. The arrow art is grayscale, and rgbaIn multiplies it.
+    private static readonly Vec4f LowColor = FrontColors.WarmCrimson; // Same color as the warm front rendering.
+    private static readonly Vec4f HighColor = FrontColors.ColdBlue; // Same color as the cold front rendering.
 
-    // Per-cell cache (index = row*Grid + col), sampled over the world-view bounds at the time of the
-    // last Resample. The render grid itself is screen-fixed; between resamples the layer re-maps each fixed
-    // screen slot onto the nearest cell of THIS cached world grid (see NearestCachedIndex), so panning
-    // the map shifts which cached measurement each stationary arrow shows, at full frame rate.
+    // Cache per cell (index = row*Grid + col), sampled over the world view bounds at the last Resample. The
+    // render grid is fixed on the screen. Between resamples, the layer maps each fixed screen slot onto the
+    // nearest cell of this cached world grid (see NearestCachedIndex). When the player pans the map, each
+    // arrow that stays in place shows a different cached measurement, at full frame rate.
     private readonly float[] cAngle = new float[Grid * Grid];
     private readonly float[] cVScale = new float[Grid * Grid];
     private readonly Vec4f[] cColor = new Vec4f[Grid * Grid];
@@ -71,7 +71,7 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
         weather = capi.ModLoader.GetModSystem<WeatherSystemClient>();
         quadModel = capi.Render.UploadMesh(QuadMeshUtil.GetQuad());
         arrowTexId = LoadIconTexture(capi, "wind-direction");
-        // hidden by default; the map legend can still toggle it
+        // The layer is hidden by default. The map legend can still turn it on.
         RestoreActiveState(cfg?.WindDirectionMapLayerVisibleByDefault ?? false);
     }
 
@@ -83,7 +83,7 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
     {
         if (!Active || capi == null || quadModel == null) return;
 
-        // Only on the full world map, not the minimap HUD (which snaps to the player).
+        // Draw only on the full world map, not on the minimap HUD, which follows the player.
         if (IsMinimap(mapElem)) return;
 
         TickResample(dt, mapElem);
@@ -91,8 +91,8 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
         ElementBounds b = mapElem.Bounds;
         double cellW = b.InnerWidth / Grid;
         double cellH = b.InnerHeight / Grid;
-        float baseHalf = (float)(0.25 * Math.Min(cellW, cellH)); // 0.5x cell footprint, half-extent
-        if (baseHalf < 0.5f) return; // too small to see
+        float baseHalf = (float)(0.25 * Math.Min(cellW, cellH)); // The half-extent of a footprint of 0.5 cells.
+        if (baseHalf < 0.5f) return; // The arrows are too small to see.
         float renderX = (float)b.renderX;
         float renderY = (float)b.renderY;
 
@@ -105,17 +105,17 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
         {
             for (int col = 0; col < Grid; col++)
             {
-                // The screen slot itself never moves; only which cached sample it shows does. Map this
-                // fixed slot's CURRENT world position back into the world grid as of the last resample,
-                // and snap to that grid's nearest cell - this is what makes measurements drift between
-                // arrows as the map is panned, without the arrows themselves relocating.
+                // The screen slot does not move. Only the cached sample that it shows changes. The code maps
+                // the current world position of this fixed slot into the world grid of the last resample and
+                // snaps to the nearest cell of that grid. The measurements therefore move between arrows when
+                // the player pans the map, and the arrows stay in place.
                 int idx = NearestCachedIndex(row, col, vb, cvbSpanX, cvbSpanZ);
                 if (!cVisible[idx]) continue;
 
                 float px = renderX + (float)((col + 0.5) * cellW);
                 float py = renderY + (float)((row + 0.5) * cellH);
 
-                shader.Uniform("rgbaIn", cColor[idx]); // pressure tint (multiplies grayscale art)
+                shader.Uniform("rgbaIn", cColor[idx]); // The pressure tint multiplies the grayscale art.
                 mvMat.Set(capi.Render.CurrentModelviewMatrix)
                     .Translate(px, py, 60f)
                     .RotateZ(cAngle[idx])
@@ -130,8 +130,9 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
 
     #region Sampling
 
-    /// <summary>Fixed screen slot (row,col) -> nearest cell index in the world grid cached at the last
-    /// Resample. If the cached bounds are degenerate (first frame), falls back to the same slot.</summary>
+    /// <summary>Maps a fixed screen slot (row, col) to the nearest cell index in the world grid of the last
+    /// Resample. If the cached bounds are degenerate, for example on the first frame, it returns the same
+    /// slot.</summary>
     private int NearestCachedIndex(int row, int col, Cuboidd vb, double cvbSpanX, double cvbSpanZ)
     {
         if (cvbSpanX < 1e-6 || cvbSpanZ < 1e-6) return row * Grid + col;
@@ -147,8 +148,8 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
         return oldRow * Grid + oldCol;
     }
 
-    /// <summary>Resample wind at each cell's world midpoint (player Y) and cache angle + length scale.
-    /// Exactly one wind-speed sample per arrow.</summary>
+    /// <summary>Samples the wind at the world midpoint of each cell (player Y) and caches the angle and the
+    /// length scale. Each arrow takes exactly one wind speed sample.</summary>
     protected override void Resample(GuiElementMap mapElem)
     {
         Cuboidd vb = mapElem.CurrentBlockViewBounds;
@@ -179,19 +180,20 @@ public class WindArrowMapLayer : DynamicWindWorldMapLayerBase
 
                 double f = speed / WindReference.Speed;
                 if (f > 1) f = 1;
-                // Logarithmic length so low wind speeds stay legible (linear made them too small <50%).
-                double g = Math.Log(1 + 9 * f) / Math.Log(10); // 0..1, boosts the low end
+                // The length is logarithmic, so low wind speeds stay legible. A linear scale made speeds below 50% too
+                // small.
+                double g = Math.Log(1 + 9 * f) / Math.Log(10); // A value in 0..1 that boosts the low end.
                 double vfrac = 0.1 + 0.9 * g;
                 if (vfrac > 1) vfrac = 1;
 
-                // Arrow art points up (north, screen -Y). Map +X=East=screen right, +Z=South=screen down.
-                // Rotate model up (0,-1) onto the wind screen vector (w.X, w.Z is world Z).
+                // The arrow art points up (north, screen -Y). +X = East is screen right, and +Z = South is
+                // screen down. The code rotates the model up vector (0,-1) onto the wind screen vector (w.X, w.Z).
                 cAngle[idx] = (float)Math.Atan2(w.X, -w.Z);
                 cVScale[idx] = (float)vfrac;
 
-                // Pressure tint: low (+) -> crimson, high (-) -> sky blue, neutral -> white. The map is a
-                // horizontal slice, so the tint uses the 2D field WITHOUT the vertical altitude lapse (which is
-                // a per-Y effect - adding it here just washes every tile by a constant playerY offset).
+                // Pressure tint: low (+) gives crimson, high (-) gives cobalt, and neutral gives white. The map is
+                // a horizontal slice, so the tint uses the 2D field without the vertical altitude lapse. The lapse
+                // depends on Y, so it would only shift every tile by a constant playerY offset.
                 double p = field?.CellPressureAt(wx, wz, th) ?? 0.0;
                 float t = (float)Math.Min(1.0, Math.Abs(p));
                 cColor[idx] = Lerp(White, p >= 0 ? LowColor : HighColor, t);

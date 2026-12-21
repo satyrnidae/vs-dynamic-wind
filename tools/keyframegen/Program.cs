@@ -135,11 +135,11 @@ void ToEulerXYZ(float[] m, (float x, float y, float z)? prev, out float degX, ou
     else { degX = ax; degY = ay; degZ = az; }
 }
 
-// Composes GetLocalTransformMatrix from `leaf` up through its parents, stopping BEFORE
-// `stopBeforeAncestor`. Applied to `startPoint` (a point in leaf's OWN local frame, e.g. (0,0,0,1) for
-// leaf's own origin, or an offset from it like a far corner/face center), this gives that point's rest
-// position expressed in stopBeforeAncestor's own local space (the same space stopBeforeAncestor's own
-// From/RotationOrigin values are already written in).
+// Composes GetLocalTransformMatrix from `leaf` up through its parents and stops before
+// `stopBeforeAncestor`. `startPoint` is a point in the local frame of `leaf`, for example (0,0,0,1) for its
+// origin, or an offset from it such as a far corner or a face center. The result is the rest position of that
+// point in the local space of `stopBeforeAncestor`. The From and RotationOrigin values of
+// `stopBeforeAncestor` use the same space.
 float[] LiftToAncestorSpace(ShapeElement leaf, ShapeElement stopBeforeAncestor, float[]? startPoint = null)
 {
     float[] p = startPoint ?? new float[] { 0, 0, 0, 1 };
@@ -155,12 +155,12 @@ float[] LiftToAncestorSpace(ShapeElement leaf, ShapeElement stopBeforeAncestor, 
     return p;
 }
 
-// Walks DOWN from `root` to the chain's true visual terminus, returning the full path (root first, leaf
-// last). The pulley is a decorative rider attached to (grouped under) a rope segment, NOT the rope's own
-// endpoint - it never counts as part of the "real" chain, even when it is the only child at a fork (its
-// own children are just its further decorative sub-parts). So at every fork, take whichever child is NOT
-// `pulley`; if the pulley is the only child, the walk stops at the CURRENT element (the segment the pulley
-// is grouped under) instead of descending into it.
+// Walks down from `root` to the true visual end of the chain and returns the full path, root first and leaf
+// last. The pulley is a decorative rider grouped under a rope segment. It is not the end point of the rope,
+// so it never counts as part of the real chain. This is also true when it is the only child at a fork. Its
+// own children are only more decorative parts. At every fork, the walk therefore takes the child that is not
+// `pulley`. If the pulley is the only child, the walk stops at the current element, which is the segment
+// that holds the pulley.
 List<ShapeElement> WalkToTrueLeaf(ShapeElement root, ShapeElement pulley)
 {
     var path = new List<ShapeElement> { root };
@@ -175,7 +175,7 @@ List<ShapeElement> WalkToTrueLeaf(ShapeElement root, ShapeElement pulley)
     return path;
 }
 
-// Builds the rotator-parent-space -> clew-root's-parent-space matrix for `chain` at rest (angle 0).
+// Builds the matrix from the rotator parent space to the root parent space of `chain` at rest (angle 0).
 float[] RestChainMatrix(ElementPose[] chain)
 {
     float[] mC = Mat4f.Create();
@@ -269,9 +269,9 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
     float[] leafNaturalInRootParent = new float[4];
     Mat4f.MulWithVec4(mLeafRest, leafFarCorner, leafNaturalInRootParent);
 
-    // offset must be expressed in rootElem's OWN pre-rotation local frame - the same frame Solve() later
-    // re-rotates by restRotation to place things back in the parent frame. leafNaturalInRootParent is
-    // already in that PARENT frame, so un-rotate by R^-1 first.
+    // The offset must be in the local frame of rootElem before its rotation. Solve() later rotates it again by
+    // restRotation to place it back in the parent frame. leafNaturalInRootParent is already in that parent
+    // frame, so the code first applies R^-1.
     float[] diff =
     {
         leafNaturalInRootParent[0] - pivot[0],
@@ -290,10 +290,11 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
 
     if (Math.Abs(offset[1]) < 1e-6f) throw new Exception($"{ropeName} offset has no axial run");
 
-    // Anchor must stay the TRUE fixed point in ORIGIN's own space, not reconstructed via pivot+R*offset:
-    // Solve()'s `mA * sheet.Anchor` expects an ORIGIN-space input (mA maps ORIGIN-space -> the current
-    // frame's swung rope-root-local-space). An already-local-space reconstruction would double-transform it,
-    // collapsing the solved target toward the rope root's own frame instead of the real deck anchor.
+    // Anchor must stay the true fixed point in the space of ORIGIN. Do not reconstruct it as pivot+R*offset.
+    // The expression `mA * sheet.Anchor` in Solve() expects an input in ORIGIN space. mA maps ORIGIN space to
+    // the swung local space of the rope root at the current frame. An input that is already in local space
+    // would get two transforms. The solved target would then collapse toward the frame of the rope root and
+    // miss the real deck anchor.
     return new Sheet
     {
         RootElem = rootElem, Pivot = pivot, Offset = offset, FixedTail = fixedTail, RestRotation = restRotation,
@@ -306,9 +307,10 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
 
 #region Solve
 
-// (rootRx,rootRy,rootRz,scale), or null if degenerate (should not happen across the full +/-90deg sweep).
-// `prevAbs` is the caller's running Euler state for this sheet - read for continuity branch selection,
-// then updated in place to this frame's own absolute (pre-rest-subtraction) result for the next call.
+// Returns (rootRx,rootRy,rootRz,scale), or null if the solve is degenerate. That must not happen across the
+// full +/-90 deg sweep. `prevAbs` is the running Euler state of the caller for this sheet. The method reads it
+// to select the continuous branch. It then writes the absolute result of this frame (before the rest
+// subtraction) into it for the next call.
 (float rootRx, float rootRy, float rootRz, float scale)? Solve(Sheet sheet, float[] mA, ref (float x, float y, float z)? prevAbs)
 {
     float[] target = new float[4];
@@ -321,22 +323,21 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
     double len = Math.Sqrt(lenSq);
     if (len < 1e-9) return null;
 
-    // u is the portion that scales uniformly with s; f (FixedTail, zero unless the true terminus is the
-    // pulley itself - see Capture's comments) is a constant addition that does NOT scale, since it
-    // represents geometry the pulley's own reciprocal-stretch keyframe deliberately holds at constant
-    // size. The scaled vector is (u.x+f.x, s*u.y+f.y, u.z+f.z); solving |scaled|^2 = lenSq for s only
-    // needs completing the square along Y, since f's lateral (x,z) components combine directly with u's
-    // and only the Y term actually depends on s.
+    // u is the part that scales uniformly with s. f is FixedTail, which is zero unless the true end is the
+    // pulley itself (see the comments in Capture). f is a constant term that does not scale. It stands for
+    // geometry that the reciprocal stretch keyframe of the pulley holds at a constant size. The scaled vector
+    // is (u.x+f.x, s*u.y+f.y, u.z+f.z). A solve of |scaled|^2 = lenSq for s needs only a completed square
+    // along Y. The lateral (x,z) parts of f combine directly with those of u, and only the Y term depends on s.
     float[] u = sheet.Offset;
     float[] f = sheet.FixedTail;
     double lateral = Math.Pow((double)u[0] + f[0], 2) + Math.Pow((double)u[2] + f[2], 2);
     if (lenSq < lateral) return null;
-    double yTarget = Math.Sqrt(lenSq - lateral); // |s*u.y + f.y|, always non-negative by construction
+    double yTarget = Math.Sqrt(lenSq - lateral); // |s*u.y + f.y|, never negative by construction.
     double s1 = (yTarget - f[1]) / u[1];
     double s2 = (-yTarget - f[1]) / u[1];
-    // Physically only a POSITIVE stretch is meaningful; prefer whichever root is positive, and if both
-    // are, the one closer to 1 (the natural, near-unstretched configuration) rather than an unphysical
-    // near-zero-or-negative-approaching root the algebra also admits.
+    // Only a positive stretch has a physical meaning. Prefer the positive root. If both roots are positive,
+    // prefer the one closer to 1, which is the natural, almost unstretched configuration. The algebra also
+    // allows a root near zero or below, which has no physical meaning.
     double s = (s1 > 0 && (s2 <= 0 || Math.Abs(s1 - 1) <= Math.Abs(s2 - 1))) ? s1 : s2;
     if (s <= 0) return null;
 
@@ -363,10 +364,10 @@ Sheet Capture(ElementPose[] chain, string ropeName, string pulleyName, string an
 
 #region Frame/angle mapping
 
-// Frame for a given trim angle, rounded to the nearest integer frame, matching RotateSail's own three
-// authored keyframes exactly: frame 0 = +90 (full port), frame 89 = 0 (dead ahead), frame 179 = -90
-// (full starboard). The two halves have slightly different per-frame slopes (89/90 vs 90/90) since the
-// range isn't evenly split around frame 89.
+// Returns the frame for a trim angle, rounded to the nearest integer frame. It matches the three authored
+// keyframes of RotateSail exactly. Frame 0 = +90 (full port), frame 89 = 0 (dead ahead) and frame 179 = -90
+// (full starboard). The two halves have slightly different slopes per frame (89/90 and 90/90), because the
+// range is not split evenly around frame 89.
 int FrameForAngle(float angleDeg) => (int)Math.Round(angleDeg >= 0f
     ? (90f - angleDeg) * (89f / 90f)
     : 89f - angleDeg, MidpointRounding.AwayFromZero);
@@ -421,7 +422,7 @@ for (int bi = 0; bi < branches.Length; bi++)
     if (path[^1] != rotator) throw new Exception($"{b.ClewRoot} is not under {RotatorName}");
     path.Reverse();
 
-    // Rest-pose ElementPose stand-ins (all-default fields) to feed GetLocalTransformMatrix.
+    // Rest pose ElementPose objects with all fields at their defaults, as input for GetLocalTransformMatrix.
     ElementPose[] chain = path.Select(e => new ElementPose { ForElement = e }).ToArray();
 
     Sheet stbd = Capture(chain, b.StbdRope, b.StbdPulley, AnchorR);
@@ -435,11 +436,11 @@ for (int bi = 0; bi < branches.Length; bi++)
     (float x, float y, float z)? prevStbd = null;
     (float x, float y, float z)? prevPort = null;
 
-    // Reconstructs the rope root's actual 3D position (in rootElem's-parent-space, matching sheet.Pivot's
-    // own space) from a solved (rootRx,rootRy,rootRz,scale) tuple - the same composition the runtime itself
-    // performs (RotateXYZ(base rotation + baked keyframe) then apply the scaled rest offset). Used both to
-    // sanity-check Solve()'s exactness and, in RefineSide, to measure what the ENGINE's own linear
-    // interpolation between two baked keyframes would actually render at a point between them.
+    // Reconstructs the real 3D position of the rope root from a solved (rootRx,rootRy,rootRz,scale) tuple.
+    // The result is in the parent space of rootElem, the same space as sheet.Pivot. The composition is the
+    // same as at runtime: RotateXYZ(base rotation + baked keyframe), then the scaled rest offset. The code uses
+    // it for two purposes. It checks that Solve() is exact. In RefineSide, it measures what the linear
+    // interpolation of the engine renders at a point between two baked keyframes.
     float[] ReconstructPos(Sheet sheet, (float rootRx, float rootRy, float rootRz, float scale) r)
     {
         float[] rot = Mat4f.Create();
@@ -656,9 +657,9 @@ for (int bi = 0; bi < branches.Length; bi++)
         return angles;
     }
 
-    // angle 0 (dead-ahead, frame 89) first - a stable, non-gimbal-adjacent anchor - then walk outward in
-    // each direction independently re-seeded from that same anchor (see the comment on positiveAngles/
-    // negativeAngles above).
+    // Start at angle 0 (dead ahead, frame 89), a stable anchor far from gimbal lock. Then walk outward in each
+    // direction separately, with each walk seeded again from that same anchor (see the comment on
+    // positiveAngles and negativeAngles above).
     string? zeroEntry = BakeFrame(0f);
     if (zeroEntry != null) frameEntries[FrameForAngle(0f)] = zeroEntry;
     (float x, float y, float z)? seedStbd = prevStbd;

@@ -42,7 +42,7 @@ public class ThermalCacheTests
         for (int i = 0; i < ThermalCache.MaxEntries; i++) cache.Get(i, 0, 0);
         Assert.Equal(ThermalCache.MaxEntries, calls);
 
-        // One more tile fills past the cap and clears the map, so tile 0 samples again.
+        // One more tile goes past the cap. The cache then clears the map, so tile 0 samples again.
         cache.Get(ThermalCache.MaxEntries, 0, 0);
         cache.Get(0, 0, 0);
         Assert.Equal(ThermalCache.MaxEntries + 2, calls);

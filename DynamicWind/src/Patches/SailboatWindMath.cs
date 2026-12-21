@@ -6,77 +6,75 @@ using Vintagestory.API.MathTools;
 
 namespace DynamicWind.Patches;
 
-/// <summary>Pure, game-free sail-thrust math. Split out of <see cref="SailboatWind"/> so the unit-test
-/// project can compile it without game DLLs.</summary>
+/// <summary>Pure sail thrust math with no game dependency. It is separate from <see cref="SailboatWind"/>
+/// so that the unit test project can compile it without game DLLs.</summary>
 internal static partial class SailboatWind
 {
     #region Constants
 
-    // Wind-speed term: windBoost = f*Slope - Base, f = windSpeed/WindReference.Speed (unclamped
-    // above 1 - a storm keeps extrapolating the boost upward, only floored at f=0).
+    // Wind speed term: windBoost = f*Slope - Base, with f = windSpeed/WindReference.Speed. f has no clamp
+    // above 1, so a storm keeps raising the boost. f has a floor of 0.
     internal const float SailboatWindBoostSlope = 0.4f;
     internal const float SailboatWindBoostBase = 0.15f;
 
-    // Sail-angle term: +SailboatAngleBoostMax at pure tailwind, -SailboatAngleBoostMax at pure headwind,
-    // 0 at pure crosswind. The headwind->crosswind half additionally overshoots to a "tacking" peak via
-    // SailboatTackBonusCoefficient (see AngleBoost below) - swiveling off dead headwind rewards trim before
-    // the boost settles back to 0 at crosswind, matching how a helmsman actually recovers ground upwind.
+    // Sail angle term: +SailboatAngleBoostMax at pure tailwind, -SailboatAngleBoostMax at pure headwind and
+    // 0 at pure crosswind. The half from headwind to crosswind also overshoots to a "tacking" peak through
+    // SailboatTackBonusCoefficient (see AngleBoost below). A turn away from dead headwind rewards the trim
+    // before the boost returns to 0 at crosswind. A real helmsman gains ground upwind in the same way.
     internal const float SailboatAngleBoostMax = 0.25f;
     internal const float SailboatTackBonusCoefficient = 1.05f;
 
     internal const float SailCrosswindEfficiency = 0f;
-    internal const float SailboatTackBoostAngleDeg = 45f; // where the crosswind falloff begins
+    internal const float SailboatTackBoostAngleDeg = 45f; // The trim angle where the crosswind falloff starts.
 
     #endregion
 
     #region Wind and Angle Boost Calculation
 
     /// <summary>
-    /// The whole trimmed-sail thrust curve as a pure function of <c>cosGamma</c> (wind-to-sail alignment,
-    /// see <see cref="SailNormal"/>) and wind speed, factored out of <see cref="TrimmedFactor"/> so the
-    /// live diagnostics graph (<see cref="Evaluate"/>, <c>Client/Gui/GuiDialogSailGraph</c>) plots the
-    /// EXACT function driving thrust rather than a hand-copied duplicate that could silently drift out of
-    /// sync with it.
+    /// Returns the full thrust curve of a trimmed sail as a pure function of <c>cosGamma</c> and wind speed.
+    /// <c>cosGamma</c> is the alignment between the wind and the sail (see <see cref="SailNormal"/>). The
+    /// function is separate from <see cref="TrimmedFactor"/>. The live diagnostics graph
+    /// (<see cref="Evaluate"/>, <c>Client/Gui/GuiDialogSailGraph</c>) can then plot the exact function that
+    /// drives thrust. A hand-copied duplicate could drift out of sync with no warning.
     ///
-    /// Deliberately does NOT scale by <c>sailPosition</c> - vanilla's OWN base sail-force term
-    /// (`EntityBoat.SeatsToMotion`, before this postfix ever runs) already differs between half and full
-    /// sail: it's linear in `sailPosition` (`num4 * dt * sailPosition * 1.5f` - half gets 1x, full gets
-    /// 2x), so `__result.X` going into <see cref="Postfix"/> already carries that distinction. An earlier
-    /// version of this factor ALSO scaled by `sailPosition / 2.0` on top of that - double-applying the
-    /// halving, so half sail ended up delivering roughly a QUARTER of full sail's thrust instead of
-    /// vanilla's own intended half. Removing it lets this factor scale vanilla's already-correct baseline
-    /// uniformly, regardless of sail position. <c>sailPosition == 0</c> (furled) is a pure on/off gate
-    /// handled entirely by the caller (<see cref="Postfix"/> returns before reaching here at all) - not a
-    /// scaling case this function needs to represent.
+    /// The function does not scale by <c>sailPosition</c>. The vanilla base sail force
+    /// (`EntityBoat.SeatsToMotion`, before this postfix runs) already differs between half and full sail.
+    /// It is linear in `sailPosition` (`num4 * dt * sailPosition * 1.5f`), so half sail gets 1x and full sail
+    /// gets 2x. The `__result.X` that <see cref="Postfix"/> receives therefore already holds that difference.
+    /// An earlier version also scaled this factor by `sailPosition / 2.0`. That applied the halving twice, so
+    /// half sail gave about a quarter of the full-sail thrust and not the intended half. Without that term,
+    /// the factor scales the correct vanilla baseline equally at every sail position. A furled sail
+    /// (<c>sailPosition == 0</c>) is a pure on/off gate. The caller handles it, because
+    /// <see cref="Postfix"/> returns before it calls this function.
     ///
-    /// Takes <c>trimAngleDeg</c> so its angle term can route through <see cref="CrosswindBlendedAngleBoost"/>
-    /// rather than the raw <see cref="AngleBoost"/> curve directly.
+    /// The function takes <c>trimAngleDeg</c>, so its angle term can go through
+    /// <see cref="CrosswindBlendedAngleBoost"/> and not through the raw <see cref="AngleBoost"/> curve.
     /// </summary>
     internal static double FactorForCosGamma(double cosGamma, double windSpeed, double trimAngleDeg) =>
         1.0 + WindBoost(windSpeed) + CrosswindBlendedAngleBoost(cosGamma, trimAngleDeg);
 
-    /// <summary>Wind-speed term alone (see <see cref="TrimmedFactor"/>'s remarks) - independent of
-    /// <c>cosGamma</c>, so on the diagnostics graph this plots as a flat line that only moves up/down as
-    /// wind speed changes, letting a bug in this term (vs. the angle term below) be told apart at a
-    /// glance.</summary>
+    /// <summary>Returns the wind speed term alone (see the remarks of <see cref="TrimmedFactor"/>). It does
+    /// not depend on <c>cosGamma</c>. On the diagnostics graph, it is a flat line that moves only when the
+    /// wind speed changes. A bug in this term is therefore easy to tell apart from a bug in the angle term.</summary>
     internal static double WindBoost(double windSpeed) =>
         WindSpeedFraction(windSpeed) * SailboatWindBoostSlope - SailboatWindBoostBase;
 
-    /// <summary>Sail-angle term alone (see <see cref="TrimmedFactor"/>'s remarks) - independent of wind
-    /// speed, so on the diagnostics graph this is the fixed curve shape (tailwind ramp, headwind floor,
-    /// tacking bump) regardless of how hard the wind is blowing.</summary>
+    /// <summary>Returns the sail angle term alone (see the remarks of <see cref="TrimmedFactor"/>). It does
+    /// not depend on wind speed. On the diagnostics graph, it is the fixed curve shape (tailwind ramp,
+    /// headwind floor, tacking bump) at every wind strength.</summary>
     internal static double AngleBoost(double cosGamma)
     {
         if (cosGamma >= 0) return SailboatAngleBoostMax * cosGamma;
-        double s = -cosGamma; // 0 at crosswind, 1 at dead headwind
+        double s = -cosGamma; // 0 at crosswind, 1 at dead headwind.
         return -SailboatAngleBoostMax * s + SailboatTackBonusCoefficient * s * (1.0 - s);
     }
 
-    /// <summary>The angle term actually used for thrust - <see cref="AngleBoost"/>'s raw cosGamma curve,
-    /// blended toward <see cref="SailCrosswindEfficiency"/> as |trimAngleDeg| moves from
-    /// <see cref="SailboatTackBoostAngleDeg"/> out to full feather (90 deg, the geometric trim maximum).
-    /// Below <see cref="SailboatTackBoostAngleDeg"/> this returns AngleBoost unmodified; square-root blend
-    /// above it.</summary>
+    /// <summary>Returns the angle term that the thrust uses. It starts from the raw cosGamma curve of
+    /// <see cref="AngleBoost"/>. As |trimAngleDeg| moves from <see cref="SailboatTackBoostAngleDeg"/> to full
+    /// feather (90 deg, the geometric trim maximum), it blends toward <see cref="SailCrosswindEfficiency"/>.
+    /// Below <see cref="SailboatTackBoostAngleDeg"/>, the method returns AngleBoost with no change. Above it,
+    /// the blend follows a square root.</summary>
     internal static double CrosswindBlendedAngleBoost(double cosGamma, double trimAngleDeg)
     {
         double raw = AngleBoost(cosGamma);
@@ -90,11 +88,12 @@ internal static partial class SailboatWind
 
     #region Shared Helpers
 
-    /// <summary>Sail normal = hull forward axis rotated by the given trim angle about Y. Zero trim points
-    /// the sail dead ahead; the sign convention matches <see cref="EntityBehaviorSailTrim.CurrentAngleDeg"/>
-    /// (+ = trimmed to starboard). Callers fetch <c>CurrentAngleDeg</c> themselves (falling back to 0 for an
-    /// unpatched or third-party boat whose sail cannot swing) since they also need the raw angle for
-    /// <see cref="CrosswindBlendedAngleBoost"/>.</summary>
+    /// <summary>Returns the sail normal, which is the forward axis of the hull rotated about Y by the trim
+    /// angle. Zero trim points the sail dead ahead. The sign convention matches
+    /// <see cref="EntityBehaviorSailTrim.CurrentAngleDeg"/> (+ is trimmed to starboard). Each caller reads
+    /// <c>CurrentAngleDeg</c> itself, because it also needs the raw angle for
+    /// <see cref="CrosswindBlendedAngleBoost"/>. For an unpatched or third-party boat whose sail cannot swing,
+    /// the caller uses 0.</summary>
     internal static (double nx, double nz) SailNormal(double tx, double tz, double trimAngleDeg)
     {
         double angle = trimAngleDeg * GameMath.DEG2RAD;
@@ -103,9 +102,9 @@ internal static partial class SailboatWind
         return (tx * cos - tz * sin, tx * sin + tz * cos);
     }
 
-    /// <summary>Unclamped wind-speed fraction for the thrust model's windBoost term - keeps extrapolating
-    /// above 1.0 so a storm's wind keeps boosting thrust rather than plateauing at the "100%" reference
-    /// speed. Floored at 0 (wind speed can't be negative).</summary>
+    /// <summary>Returns the wind speed fraction for the windBoost term of the thrust model, with no upper
+    /// clamp. Above 1.0, it keeps rising, so the wind of a storm keeps raising thrust and does not stop at the
+    /// "100%" reference speed. The floor is 0, because wind speed cannot be negative.</summary>
     internal static double WindSpeedFraction(double windSpeed)
     {
         return Math.Max(0.0, windSpeed / WindReference.Speed);
