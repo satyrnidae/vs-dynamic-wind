@@ -1,4 +1,5 @@
-// Shared base for the server and client mod systems: config, network channel, wind field and wind speed hook.
+// Shared base for the server and client mod systems. It holds the config, network channel, wind field and wind speed
+// hook.
 
 using System;
 using DynamicWind.Config;
@@ -123,17 +124,17 @@ public abstract class DynamicWindModCommon : ModSystem
     /// <see cref="WindField.MapCenterZ"/>. Connects <see cref="WindField.LatitudeFunc"/> to the real climate
     /// latitude, a repeating triangle wave (see "Real latitude" in CLAUDE.md). The wrapper checks
     /// <c>Calendar.OnGetLatitude</c> on every call and does not capture it once, because world generation
-    /// connects it and it can still be unassigned. Until then, the wrapper uses the old map-midline
-    /// heuristic. Both sides use this method. Call it when the world geometry is available, which is
-    /// <c>SaveGameLoaded</c> on the server and <c>LevelFinalize</c> on the client.</summary>
+    /// connects it and it can still be unassigned. Until then, the wrapper uses
+    /// <see cref="WindField.MidlineLatitude"/>. Both sides use this method.
+    ///
+    /// Call it when the world geometry is available, which is <c>SaveGameLoaded</c> on the server and
+    /// <c>LevelFinalize</c> on the client.</summary>
     protected void SetupWorldGeometry(ICoreAPI api)
     {
         Field.SeaLevel = api.World.SeaLevel;
         Field.WorldHeight = api.World.BlockAccessor.MapSizeY;
         Field.MapCenterZ = api.World.BlockAccessor.MapSizeZ / 2.0;
-        Field.LatitudeFunc = z => api.World.Calendar.OnGetLatitude != null
-            ? api.World.Calendar.OnGetLatitude(z)
-            : (z < Field.MapCenterZ ? 1.0 : -1.0);
+        Field.LatitudeFunc = z => api.World.Calendar.OnGetLatitude?.Invoke(z) ?? Field.MidlineLatitude(z);
     }
 
     /// <summary>Copies the scalar field parameters from the config and from
@@ -159,7 +160,8 @@ public abstract class DynamicWindModCommon : ModSystem
     /// <summary>
     /// Directional wind hook. The vanilla weather system runs first and stores its scalar wind speed in
     /// <c>windSpeed.X</c>. That speed is SimplexNoise over time, not a diurnal curve. The hook keeps it as the
-    /// baseline jetstream speed and points it along the true direction from <see cref="WindField.WindAt"/>.
+    /// baseline jetstream speed and points it along the true direction from
+    /// <see cref="WindField.WindAt(double,double,double)"/>.
     ///
     /// Pressure cells (fronts, highs and lows) then add their excess above the calm baseline. The terrain
     /// thermal sea breeze gradient steers the direction but does not add to this excess (see
@@ -183,10 +185,11 @@ public abstract class DynamicWindModCommon : ModSystem
     /// speed but must not pay for the occlusion check at each position. For example,
     /// <see cref="Client.MapLayers.WindArrowMapLayer"/> samples a 24x24 world map grid. "Indoors" has no
     /// meaning there, and the room and light lookups would be the largest cost. Such a caller passes
-    /// <paramref name="applyOcclusion"/> = false and gets the same speed and direction without that factor.
+    /// <paramref name="applyOcclusion"/> = false. It gets the same speed and direction without that factor.
+    ///
     /// <paramref name="vsSpeed"/> is the raw vanilla wind speed noise at <paramref name="pos"/>, for example
-    /// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>. A caller outside the hook chain does
-    /// not receive the precomputed vanilla value, so it supplies the value through this parameter.
+    /// <c>WeatherSystemBase.WeatherDataSlowAccess.GetWindSpeed(pos)</c>. A caller outside the hook chain does not
+    /// receive the precomputed vanilla value, so it supplies the value through this parameter.
     /// </summary>
     public Vec3d ComputeWindSpeed(Vec3d pos, double vsSpeed, double totalHours, bool applyOcclusion)
     {
@@ -199,17 +202,18 @@ public abstract class DynamicWindModCommon : ModSystem
         double mag = w.Length();
         if (mag < 1e-6) return new Vec3d(vsSpeed, 0, 0); // A degenerate field keeps the vanilla value.
 
-        // The code measures the front-driven excess from the pressure cells only (excludeTerrainGradient). The
-        // full field above, which gives the direction, also holds the sea breeze term. That term is the
-        // gradient of the temperature anomaly of TerrainThermal, applied in WindField. It is real and steers the
-        // wind near any land, water or terrain contrast, but it is not a front. In frontExcess, it would raise
-        // the speed near every coastline, also with no active pressure cell nearby. preOroCellMag comes from
-        // the single WindAt call above (see its remarks).
+        // The code measures the front-driven excess from the pressure cells only. The full field above, which gives
+        // the direction, also holds the sea breeze term. That term is the gradient of the temperature anomaly of
+        // TerrainThermal, applied in WindField. It is real and steers the wind near any land, water or terrain
+        // contrast, but it is not a front. In frontExcess, it would raise the speed near every coastline. This would
+        // occur also with no active pressure cell nearby.
+        //
+        // preOroCellMag comes from the single WindAt call above (see its remarks).
 
         // The baseline jetstream speed is the vanilla speed, modulated by a slow jet streak noise. The noise
         // gives faster and slower segments and is never zero. Pressure fronts then add wind to that baseline.
-        // The orographic interaction (windward climb, lee wake) then scales the whole total down, so terrain
-        // also slows the baseline wind and not only the front-driven excess.
+        // The orographic interaction (windward climb, lee wake) then scales the whole total down. Terrain therefore
+        // slows the baseline wind and also the front-driven excess.
         double frontExcess = preOroCellMag - Field.BaseStrength;
         if (frontExcess < 0) frontExcess = 0;
 
@@ -230,11 +234,12 @@ public abstract class DynamicWindModCommon : ModSystem
     /// Returns true if the X/Z of <paramref name="pos"/> equals the position of the client player. The
     /// vanilla <c>WeatherSystemClient.OnRenderFrame</c> calls <c>GetWindSpeedAt</c> at the exact X/Z of the
     /// player on every frame. It uses the result only to smooth <c>GlobalConstants.CurrentWindSpeedClient</c>
-    /// and <c>CurrentSurfaceWindSpeedClient</c>. Vanilla then uses that single value for the whole world, for
-    /// example as the foliage sway shader uniform, and does not query it again for each leaf or block.
-    /// Occlusion of that call would freeze the foliage sway of the whole visible world when the player stands
-    /// in one shed. Real per-position callers (dropped items, particles, weathervanes) almost never pass the
-    /// exact X/Z of the player, so this exemption does not affect real occlusion elsewhere.
+    /// and <c>CurrentSurfaceWindSpeedClient</c>. Vanilla then uses that single value for the whole world, for example
+    /// as the foliage sway shader uniform. It does not query the value again for each leaf or block. Occlusion of
+    /// that call would freeze the foliage sway of the whole visible world when the player stands in one shed.
+    ///
+    /// Real per-position callers (dropped items, particles, weathervanes) almost never pass the exact X/Z of the
+    /// player, so this exemption does not affect real occlusion elsewhere.
     /// </summary>
     private bool IsAmbientPlayerQuery(Vec3d pos)
     {
@@ -267,7 +272,7 @@ public abstract class DynamicWindModCommon : ModSystem
         if (Config.OcclusionRoomsZeroWind && roomRegistry != null)
         {
             Room room = roomRegistry.GetRoomForPosition(bp);
-            if (room != null && room.ExitCount == 0 && room.SkylightCount + room.NonSkylightCount > 0) return 0.0;
+            if (room is { ExitCount: 0 } && room.SkylightCount + room.NonSkylightCount > 0) return 0.0;
         }
 
         int sunLight = Api.World.BlockAccessor.GetLightLevel(bp, EnumLightLevelType.OnlySunLight);
@@ -293,15 +298,17 @@ public abstract class DynamicWindModCommon : ModSystem
     /// warm or cold character (<see cref="PressureCell.AirMassTemp"/>). The spawn sets it from the birth
     /// latitude, the season and a jitter. It does not depend on low or high. A cold low and a warm high can
     /// both exist, like a real polar low or subtropical high. The air mass shifts the local temperature by up
-    /// to <see cref="FrontTemperatureMax"/> deg C toward its character. The terrain thermal field (warm dry
-    /// land, cool deep water) adds a smaller shift of up to <see cref="ThermalTemperatureMax"/> deg C. Both
-    /// terms come from the same synced <see cref="WindField"/> as everywhere else, so the server and the
-    /// client agree. The worldgen base climate does not change. Only live ("now" and dated) lookups shift.
+    /// to <see cref="FrontTemperatureMax"/> deg C toward its character.
+    ///
+    /// The terrain thermal field (warm dry land, cool deep water) adds a smaller shift of up to
+    /// <see cref="ThermalTemperatureMax"/> deg C. Both terms come from the same synced <see cref="WindField"/> as
+    /// everywhere else, so the server and the client agree. The worldgen base climate does not change. Only live
+    /// ("now" and dated) lookups shift.
     ///
     /// The hook never writes <c>Rainfall</c>. In a live lookup, vanilla stores the precipitation intensity there,
     /// and the rain particles read it. Humidity has its own consumers (see <see cref="WindField.HumidityAt"/>).
     /// </summary>
-    protected void OnGetClimate(ref ClimateCondition climate, BlockPos pos, EnumGetClimateMode mode, double totalDays)
+    protected void OnGetClimate(ref ClimateCondition? climate, BlockPos pos, EnumGetClimateMode mode, double totalDays)
     {
         if (climate == null || mode == EnumGetClimateMode.WorldGenValues) return;
         if (inClimateHandler) return;
@@ -314,13 +321,14 @@ public abstract class DynamicWindModCommon : ModSystem
             double t = Field.CellTemperatureAt(pos.X, pos.Z, totalHours);
             double frontDelta = FrontTemperatureMax * GameMath.Clamp(t, -1, 1);
 
-            // Terrain thermal term: + for warm land, - for cool water. TerrainThermal already gives deg C, so
-            // this step only scales its nominal amplitude to the configured maximum shift.
+            // Terrain thermal term. It is positive for warm land and negative for cool water. TerrainThermal already
+            // gives deg C, so this step only scales its nominal amplitude to the configured maximum shift.
             double thermalDelta = 0;
             if (Field.TerrainTempFunc != null)
             {
                 double anomaly = Field.TerrainTempFunc(pos.X, pos.Z, totalHours);
-                thermalDelta = ThermalTemperatureMax * GameMath.Clamp(anomaly / TerrainThermal.Amplitude, -1, 1);
+                thermalDelta = ThermalTemperatureMax * GameMath.Clamp(anomaly
+                    / MagicNumbers.Current.Shared.Thermal.Amplitude, -1, 1);
             }
 
             climate.Temperature += (float)(frontDelta + thermalDelta);

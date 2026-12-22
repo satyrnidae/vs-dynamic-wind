@@ -107,9 +107,9 @@ world follows that direction.
   the calm-baseline `RefSpeed`).
 - An edge-triggered creak (`TurnSqueakSound`) plays once per change from aligned to turning. Its volume
   scales with the size of the swing.
-- Both sounds listen to the `PauseResume` event of the engine and stop while the game is paused. The tick
-  listener also stops during pause, so a sound that started just before a pause would otherwise loop
-  through it.
+- The whirring sound listens to the `PauseResume` event of the engine and stops while the game is paused.
+  The tick listener also stops during pause, so a sound that started just before a pause would otherwise
+  loop through it. The creak is a one-shot sound and has no pause handler.
 - Rendering and sound run on the client only. The server tracks placement and support. If the support
   block disappears, the vane drops itself, as a torch does.
 - The vanes have no config knobs. `RotorvaneSpeedMult` and similar values are magic numbers (see
@@ -163,7 +163,7 @@ feathered).
   reference are two independent paths to the same joint assignment. Each element needs only one.
 - The target angle is in `WatchedAttributes` (`dynamicwind:sailAngle`). It is therefore
   server-authoritative, synced and persisted with no extra code.
-- Both sides ease their own copy toward the target at `SailboatSwingRateDegPerSec`. This keeps them
+- Both sides ease their own copy toward the target at `SailboatTrimRateDegPerSec`. This keeps them
   converged without streaming the angle.
 - Both sides scrub the same animation in `OnGameTick`. A frame scrub has no ordering race with the blend of
   the animator. It only has to happen before the next blend.
@@ -593,6 +593,7 @@ The client game has no climate for a map region that it did not load. A lookup t
   The server sends it on join and again after `ResendDistance`, as it does for the terrain window.
 - `Client/FarClimate` turns a node into a `ClimateCondition`. The season and the weather come from the
   `GetClimateAt(pos, baseClimate, mode, totalDays)` overload.
+- `ClimateGrid` and `TerrainHeightGrid` share the window math and the wire form through `TerrainSystem/GridWindow`.
 - Consumers: the Doppler radar and `FarCloudRainPatch`. Both use the window only where the client has no map
   region.
 
@@ -1051,9 +1052,11 @@ lets Harmony patches reach the field and config of their side.
     to its default and does not clamp. A failed cross-field check (for example `CellRadiusMin <=
     CellRadiusMax`) resets every value in that check. `MagicNumbersTests` checks that every number has a
     range that holds its default.
-  - `MagicNumbers.Current` is one immutable snapshot, swapped with one volatile write. Code reads it through
-    expression-bodied static properties at the old constant name, for example
-    `private static double MinStrength => MagicNumbers.Current.Server.Cells.MinStrength;`.
+  - `MagicNumbers.Current` is one immutable snapshot, swapped with one volatile write. Do not add a property that
+    forwards one value. A class declares one accessor for each group that it reads, for example
+    `private static MagicNumbers.CellsGroup CellsTuning => MagicNumbers.Current.Server.Cells;`, and reads
+    `CellsTuning.MinStrength`. A single use can read the full path.
+  - The documentation of a value goes on its property in `MagicNumbers.cs`, not at the place that reads it.
   - `Shared` holds every value that both sides must agree on: the deterministic `WindField`, thermal,
     humidity, climate shift, weather coupling and sailboat model. The server sends it first on join
     (`MagicNumbersPacket`, registered last on the channel). The client validates it and keeps its own
@@ -1063,7 +1066,7 @@ lets Harmony patches reach the field and config of their side.
   - UI layout pixels, palette colors, persistence keys and structural constants (`ThermalCache.MaxEntries`,
     `TerrainHeightGrid.TileSize`, `WindReference.Speed`, `SimIntervalMs`) stay `const` in code.
   - To add a value, add a property with a default and a `[MagicRange]` to the right group, then read it
-    through a static property. A value that a `const` expression or an attribute uses must stay `const`.
+    through the group accessor. A value that a `const` expression or an attribute uses must stay `const`.
 - **Graceful degrade:** every Harmony patch finds its target through `AccessTools`. If the target or a field
   is missing, the patch logs and does nothing. A game update therefore cannot crash the mod, and gameplay
   wind still works.

@@ -1,6 +1,6 @@
 // Minimal replacements for the game API members that the linked mod sources use. The signatures match
 // the real VintagestoryAPI types, so the linked files compile with no change.
-
+// ReSharper disable all
 using System;
 
 namespace Vintagestory.API.MathTools
@@ -23,5 +23,7 @@ namespace Vintagestory.API.MathTools
         public const float DEG2RAD = 0.017453292f;
 
         public static double Clamp(double value, double min, double max) => value < min ? min : (value > max ? max : value);
+        public static float Clamp(float value, float min, float max) => value < min ? min : (value > max ? max : value);
+        public static int Clamp(int value, int min, int max) => value < min ? min : (value > max ? max : value);
     }
 }

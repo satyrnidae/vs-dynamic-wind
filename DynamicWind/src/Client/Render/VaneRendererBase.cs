@@ -1,4 +1,4 @@
-// Shared base for the vane renderers: mesh upload, yaw easing and drawing.
+// Shared base for the vane renderers. It holds the shader setup and the drawing helpers.
 
 using Vintagestory.API.Client;
 using Vintagestory.API.MathTools;
@@ -12,30 +12,24 @@ namespace DynamicWind.Client.Render;
 /// own yaw and selects its own meshes. It calls <see cref="BeginRender"/>, <see cref="BuildYawMatrix"/>
 /// and <see cref="EndRender"/> around its <c>RenderMesh</c> calls.
 /// </summary>
-public abstract class VaneRendererBase : IRenderer
+public abstract class VaneRendererBase(ICoreClientAPI capi, Vec3d pos) : IRenderer
 {
-    protected readonly ICoreClientAPI capi;
-    protected readonly Vec3d pos;
-    protected readonly Matrixf modelMat = new();
+    protected readonly ICoreClientAPI Capi = capi;
+    protected readonly Vec3d Pos = pos;
+    protected readonly Matrixf ModelMat = new();
 
     public double RenderOrder => 0.5;
     public int RenderRange => 48;
 
-    protected VaneRendererBase(ICoreClientAPI capi, Vec3d pos)
-    {
-        this.capi = capi;
-        this.pos = pos;
-    }
-
     /// <summary>Sets up the shared blend state and the prepared shader for the draw calls of this frame.</summary>
     protected IStandardShaderProgram BeginRender()
     {
-        IRenderAPI rpi = capi.Render;
+        IRenderAPI rpi = Capi.Render;
         rpi.GlDisableCullFace();
         rpi.GlToggleBlend(true);
 
-        IStandardShaderProgram prog = rpi.PreparedStandardShader((int)pos.X, (int)pos.Y, (int)pos.Z);
-        prog.Tex2D = capi.BlockTextureAtlas.AtlasTextures[0].TextureId;
+        IStandardShaderProgram prog = rpi.PreparedStandardShader((int)Pos.X, (int)Pos.Y, (int)Pos.Z);
+        prog.Tex2D = Capi.BlockTextureAtlas.AtlasTextures[0].TextureId;
         prog.ViewMatrix = rpi.CameraMatrixOriginf;
         prog.ProjectionMatrix = rpi.CurrentProjectionMatrix;
         return prog;
@@ -46,9 +40,9 @@ public abstract class VaneRendererBase : IRenderer
     /// result before it reads <c>.Values</c>. The spinner hub of the rotorvane is an example.</summary>
     protected Matrixf BuildYawMatrix(Vec3d cam, float yaw)
     {
-        return modelMat
+        return ModelMat
             .Identity()
-            .Translate(pos.X - cam.X + 0.5, pos.Y - cam.Y, pos.Z - cam.Z + 0.5)
+            .Translate(Pos.X - cam.X + 0.5, Pos.Y - cam.Y, Pos.Z - cam.Z + 0.5)
             .RotateY(yaw)
             .Translate(-0.5, 0, -0.5);
     }
@@ -59,6 +53,6 @@ public abstract class VaneRendererBase : IRenderer
 
     public virtual void Dispose()
     {
-        capi.Event.UnregisterRenderer(this, EnumRenderStage.Opaque);
+        Capi.Event.UnregisterRenderer(this, EnumRenderStage.Opaque);
     }
 }

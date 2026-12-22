@@ -5,28 +5,30 @@ using Cairo;
 using DynamicWind.Entities;
 using DynamicWind.Patches;
 using Vintagestory.API.Client;
-using Vintagestory.API.Common;
+using Vintagestory.API.Config;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.GameContent;
 
 namespace DynamicWind.Client.Gui;
 
 /// <summary>
-/// Scrolling Cairo oscilloscope of the sailboat thrust mult terms over time. The mult terms are the raw
-/// values that the formula <c>speed = vanillaSpeed * (1.0 + mult)</c> adds to the 1.0 baseline (see
-/// <see cref="SailboatWind.WindBoost"/> and <see cref="SailboatWind.AngleBoost"/>). The dialog samples them
-/// once per rendered frame over the last <see cref="WindowMs"/>. A check of the trim curve with repeated
-/// <c>.dwind sail</c> calls during turns and trim changes is slow, and the numbers alone are hard to judge.
+/// Scrolling Cairo oscilloscope of the sailboat thrust mult terms over time. The mult terms are the raw values in the
+/// formula <c>speed = vanillaSpeed * (1.0 + mult)</c>. See <see cref="SailboatWind.WindBoost"/> and
+/// <see cref="SailboatWind.AngleBoost"/>. The dialog samples them once per rendered frame over the last
+/// <see cref="WindowMs"/>. Repeated <c>.dwind sail</c> calls are a slow way to check the trim curve during turns and
+/// trim changes. The numbers alone are also hard to judge.
+///
 /// This graph shows all three values change live, like a heart rate monitor.
 ///
 /// The graph plots the raw mult terms and does not scale them by <c>sailPosition</c> (furled, half, full).
 /// Half sail and full sail do not perform the same. The vanilla base sail force already differs between
 /// them, because it is linear in `sailPosition` before the multiplier of this mod runs (see
 /// <see cref="SailboatWind.FactorForCosGamma"/>). The factor of this mod must not scale by the sail position
-/// a second time. An earlier version plotted the factor scaled by sailPosition. The combined line then
-/// swung hard on every furl and unfurl, also with flat wind and trim. That looked like a bug in the combined
-/// term, but the line only followed the furl state. It also counted the half-sail penalty twice: the
-/// vanilla halving and the halving of this mod.
+/// a second time.
+///
+/// A plot of the factor scaled by sailPosition would make the combined line swing hard on every furl and unfurl. It
+/// would do so also with flat wind and trim. That would look like a bug in the combined term, but the line would only
+/// follow the furl state. It would also count the half-sail penalty twice, once in vanilla and once in this mod.
 ///
 /// The cyan "trim" line plots <see cref="SailboatWind.SailState.TrimMult"/>. That value already includes
 /// <see cref="SailboatWind.CrosswindBlendedAngleBoost"/>. Past a trim of 45 deg, the line can therefore
@@ -44,28 +46,28 @@ internal sealed class GuiDialogSailGraph : GuiDialog
 
     private const long WindowMs = 10_000; // The width of the scrolling time window.
 
-    // The scale is fixed and not automatic. With an automatic scale, the larger swing of the combined line
-    // visually flattened the wind and trim lines, although they changed correctly. +-60% contains the real
-    // range of the model. The worst case is about -50% at dead calm and dead headwind.
+    // The scale is fixed and not automatic. With an automatic scale, the larger swing of the combined line visually
+    // flattened the wind and trim lines. Those lines still changed correctly. With the default values, the lowest
+    // combined value is -40%, at dead calm and dead headwind. The combined value has no upper limit, so a storm can
+    // leave the +-60% scale.
     private const double MultAxisMin = -0.60;
     private const double MultAxisMax = 0.60;
 
     // Secondary gridlines and labels at these levels, in addition to the 0% baseline.
-    private static readonly double[] TickMarks = { -0.25, -0.10, 0.10, 0.25 };
+    private static readonly double[] TICK_MARKS = [-0.25, -0.10, 0.10, 0.25];
 
     // Each line has its own color. Green is the wind speed term, cyan is the trim (angle) term and orange is
     // the combined term. No line is scaled by the sail position (see the class remarks).
-    private static readonly double[] WindColor = { 0.45, 0.9, 0.45, 0.9 };
-    private static readonly double[] TrimColor = { 0.4, 0.75, 1.0, 0.9 };
-    private static readonly double[] CombinedColor = { 1.0, 0.6, 0.15, 0.95 };
+    private static readonly double[] WIND_COLOR = [0.45, 0.9, 0.45, 0.9];
+    private static readonly double[] TRIM_COLOR = [0.4, 0.75, 1.0, 0.9];
+    private static readonly double[] COMBINED_COLOR = [1.0, 0.6, 0.15, 0.95];
 
     #region Sample buffer
 
-    private readonly struct Sample
+    private readonly struct Sample(long t, float wind, float trim, float combined)
     {
-        public readonly long T;
-        public readonly float Wind, Trim, Combined;
-        public Sample(long t, float wind, float trim, float combined) { T = t; Wind = wind; Trim = trim; Combined = combined; }
+        public readonly long T = t;
+        public readonly float Wind = wind, Trim = trim, Combined = combined;
     }
 
     // A Queue and not a List. Each frame adds samples at the back and removes expired samples at the front.
@@ -79,8 +81,7 @@ internal sealed class GuiDialogSailGraph : GuiDialog
 
     #endregion
 
-    private readonly CairoFont labelFont = CairoFont.WhiteSmallText();
-    private readonly CairoFont axisFont = CairoFont.WhiteDetailText().WithColor(new double[] { 1, 1, 1, 0.6 });
+    private readonly CairoFont axisFont = CairoFont.WhiteDetailText().WithColor([1, 1, 1, 0.6]);
 
     public override string ToggleKeyCombinationCode => null!;
     public override bool Focusable => false;
@@ -124,38 +125,37 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         Expire(now);
 
         SailboatWind.SailState diag = default;
-        string? status = null;
-        Entity? mount = ((capi.World?.Player?.Entity?.MountedOn) as IMountableSeat)?.Entity;
-        if (mount is not EntityBoat boat) status = "not sitting in a sailboat";
-        else
+        bool tracking = false;
+        Entity? mount = capi.World?.Player?.Entity?.MountedOn?.Entity;
+        if (mount is EntityBoat boat)
         {
             // Use the cache of the behavior, which it fills once per tick. GetWindSpeedAt runs the whole
             // OnGetWindSpeed hook chain (front excess, orographic, occlusion). This draw runs on every frame
             // while the dialog is open. A full computation here would triple that cost, in addition to the
             // call that SailboatWind.Postfix makes on each tick.
             EntityBehaviorSailTrim? trim = boat.GetBehavior<EntityBehaviorSailTrim>();
-            diag = trim != null ? trim.LastState : SailboatWind.Evaluate(boat);
-            if (!diag.Valid) status = "sailboat wind response disabled";
-            else if (!diag.AngleModel) status = "legacy heading model active (no sail angle)";
+            diag = trim?.LastState ?? SailboatWind.Evaluate(boat);
+            // No sail angle exists with the response off or with the legacy heading model.
+            tracking = diag is { Valid: true, AngleModel: true };
         }
 
         // Sample only while the model applies. A gap in the scrolling lines then shows that no value is
         // tracked at the moment. A flat line at the last value would be misleading.
-        if (status == null)
+        if (tracking)
         {
             samples.Enqueue(new Sample(now, (float)diag.WindMult, (float)diag.TrimMult, (float)diag.CombinedMult));
         }
 
-        double PX(long t) => marginL + (double)(t - (now - WindowMs)) / WindowMs * plotW;
-        double PY(double v) => marginT + plotH - (v - MultAxisMin) / (MultAxisMax - MultAxisMin) * plotH;
+        double Px(long t) => marginL + (double)(t - (now - WindowMs)) / WindowMs * plotW;
+        double Py(double v) => marginT + plotH - (v - MultAxisMin) / (MultAxisMax - MultAxisMin) * plotH;
 
-        DrawAxes(ctx, marginL, marginT, plotW, plotH, PY);
+        DrawAxes(ctx, marginL, marginT, plotW, plotH, Py);
 
         if (samples.Count >= 2)
         {
-            PlotLine(ctx, WindColor, PX, PY, s => s.Wind);
-            PlotLine(ctx, TrimColor, PX, PY, s => s.Trim);
-            PlotLine(ctx, CombinedColor, PX, PY, s => s.Combined);
+            PlotLine(ctx, WIND_COLOR, Px, Py, s => s.Wind);
+            PlotLine(ctx, TRIM_COLOR, Px, Py, s => s.Trim);
+            PlotLine(ctx, COMBINED_COLOR, Px, Py, s => s.Combined);
         }
 
         DrawLegend(ctx, marginL, GraphHeight - 22);
@@ -177,9 +177,9 @@ internal sealed class GuiDialogSailGraph : GuiDialog
 
     private void DrawLegend(Context ctx, double x, double y)
     {
-        x = DrawLegendEntry(ctx, x, y, WindColor, "wind");
-        x = DrawLegendEntry(ctx, x, y, TrimColor, "trim");
-        DrawLegendEntry(ctx, x, y, CombinedColor, "combined");
+        x = DrawLegendEntry(ctx, x, y, WIND_COLOR, Lang.Get("dynamicwind:sailgraph-wind"));
+        x = DrawLegendEntry(ctx, x, y, TRIM_COLOR, Lang.Get("dynamicwind:sailgraph-trim"));
+        DrawLegendEntry(ctx, x, y, COMBINED_COLOR, Lang.Get("dynamicwind:sailgraph-combined"));
     }
 
     private double DrawLegendEntry(Context ctx, double x, double y, double[] color, string text)
@@ -208,7 +208,7 @@ internal sealed class GuiDialogSailGraph : GuiDialog
 
         // Secondary gridlines at -25%, -10%, 10% and 25%, each fainter and with a label.
         ctx.SetSourceRGBA(1, 1, 1, 0.12);
-        foreach (double tick in TickMarks)
+        foreach (double tick in TICK_MARKS)
         {
             double y = py(tick);
             ctx.MoveTo(marginL, y);
@@ -225,7 +225,7 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         ctx.ShowText("+60%");
         ctx.MoveTo(2, py(MultAxisMin));
         ctx.ShowText("-60%");
-        foreach (double tick in TickMarks)
+        foreach (double tick in TICK_MARKS)
         {
             ctx.MoveTo(2, py(tick) + 3);
             ctx.ShowText($"{tick * 100:+0;-0}%");
@@ -234,14 +234,7 @@ internal sealed class GuiDialogSailGraph : GuiDialog
         ctx.ShowText("0%");
 
         ctx.MoveTo(marginL + plotW - 30, marginT + plotH + 12);
-        ctx.ShowText("-10s .. now");
-    }
-
-    private void DrawLabel(Context ctx, double x, double y, string text)
-    {
-        labelFont.SetupContext(ctx);
-        ctx.MoveTo(x, y);
-        ctx.ShowText(text);
+        ctx.ShowText(Lang.Get("dynamicwind:sailgraph-timeaxis"));
     }
 
     #endregion

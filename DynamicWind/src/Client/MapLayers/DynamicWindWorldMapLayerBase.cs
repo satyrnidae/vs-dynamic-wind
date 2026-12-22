@@ -1,4 +1,5 @@
-// Shared base for the world map layers of the mod: resample timer, projection, shader setup and legend state.
+// Shared base for the world map layers of the mod. It holds the resample timer, projection, shader setup and legend
+// state.
 
 using System.Reflection;
 using HarmonyLib;
@@ -19,9 +20,9 @@ namespace DynamicWind.Client.MapLayers;
 /// - An RGBA lerp helper.
 /// - The persistence of the legend toggle for each layer.
 /// </summary>
-public abstract class DynamicWindWorldMapLayerBase : MapLayer
+public abstract class DynamicWindWorldMapLayerBase(ICoreAPI api, IWorldMapManager mapSink) : MapLayer(api, mapSink)
 {
-    private static readonly FieldInfo? fSnapToPlayer = AccessTools.Field(typeof(GuiElementMap), "snapToPlayer");
+    private static readonly FieldInfo? SNAP_TO_PLAYER_FIELD = AccessTools.Field(typeof(GuiElementMap), "snapToPlayer");
 
     /// <summary>Seconds between resamples. The default is 2 per second, the same for wind arrows, Doppler and
     /// fronts.</summary>
@@ -36,8 +37,6 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
     // RestoreActiveState and PersistActiveState store the value in a client setting. A layer that the
     // player turns off in the legend then stays off in the next session.
     private string ActiveSettingsKey => "dynamicwind-maplayer-active-" + LayerGroupCode;
-
-    protected DynamicWindWorldMapLayerBase(ICoreAPI api, IWorldMapManager mapSink) : base(api, mapSink) { }
 
     /// <summary>Sets <see cref="MapLayer.Active"/> from the stored client setting for this layer. If no
     /// setting exists yet, the method uses <paramref name="configDefault"/>, the "visible by default" value
@@ -57,9 +56,8 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
     /// <summary>Stores the current <see cref="MapLayer.Active"/> value so that it stays after a game restart.
     /// The layer calls it when the world map dialog closes, because the legend checkboxes take effect then.
     /// The method writes only if the value changed since the restore. An unconditional write would store the
-    /// config default at the first map close. That stored value would then hide the server-synced "visible
-    /// by default" setting for every player who opened the map, also if that player never used the
-    /// legend.</summary>
+    /// config default at the first map close. The stored value would then hide the "visible by default" client
+    /// setting from a player who never used the legend.</summary>
     public override void OnMapClosedClient()
     {
         if (api is not ICoreClientAPI capi) return;
@@ -70,7 +68,7 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
 
     /// <summary>Returns true if this GUI map element is the minimap HUD, which follows the player. Returns
     /// false for the full world map.</summary>
-    protected static bool IsMinimap(GuiElementMap mapElem) => fSnapToPlayer?.GetValue(mapElem) is bool snap && snap;
+    protected static bool IsMinimap(GuiElementMap mapElem) => SNAP_TO_PLAYER_FIELD?.GetValue(mapElem) is true;
 
     /// <summary>Advances the resample cache timer by <paramref name="dt"/>. When the interval is complete,
     /// calls <see cref="Resample"/>.</summary>
@@ -109,11 +107,11 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
         double fz = (wz - vb.Z1) / (vb.Z2 - vb.Z1);
         sx = (float)(b.renderX + fx * b.InnerWidth);
         sy = (float)(b.renderY + fz * b.InnerHeight);
-        return fx >= -0.05 && fx <= 1.05 && fz >= -0.05 && fz <= 1.05;
+        return fx is >= -0.05 and <= 1.05 && fz is >= -0.05 and <= 1.05;
     }
 
     /// <summary>The vertex color with no tint.</summary>
-    protected static readonly Vec4f White = new(1f, 1f, 1f, 1f);
+    protected static readonly Vec4f WHITE = new(1f, 1f, 1f, 1f);
 
     protected static Vec4f Lerp(Vec4f a, Vec4f b, float t)
         => new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t, 1f);
@@ -122,8 +120,8 @@ public abstract class DynamicWindWorldMapLayerBase : MapLayer
     protected static int LoadIconTexture(ICoreClientAPI capi, string name)
         => capi.Render.GetOrLoadTexture(new AssetLocation("dynamicwind", "textures/icons/" + name + ".png"));
 
-    /// <summary>Doubles <paramref name="step"/>, starting at <paramref name="baseStep"/>, until a grid at that
-    /// step over the visible <paramref name="spanX"/> x <paramref name="spanZ"/> world area has no more than
+    /// <summary>Returns a grid step. The step starts at <paramref name="baseStep"/> and doubles until a grid
+    /// over the visible <paramref name="spanX"/> x <paramref name="spanZ"/> world area has no more than
     /// <paramref name="maxCells"/> cells. The resolution therefore drops when the player zooms out, and the
     /// sample cost stays limited.</summary>
     protected static double CoarsenStep(double baseStep, double spanX, double spanZ, int maxCells)

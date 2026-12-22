@@ -3,6 +3,8 @@
 using DynamicWind.Utils;
 using Xunit;
 
+namespace DynamicWind.Tests;
+
 public class CloudMotionTests
 {
     // The renderer advances its offset by speed x (real seconds x SpeedOfTime / 60). The calendar advances

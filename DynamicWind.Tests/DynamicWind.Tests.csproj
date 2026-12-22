@@ -25,7 +25,11 @@
     <Compile Include="..\DynamicWind\src\Config\MagicNumbersJson.cs" Link="Linked\MagicNumbersJson.cs" />
     <Compile Include="..\DynamicWind\src\Patches\PatchGuard.cs" Link="Linked\PatchGuard.cs" />
     <Compile Include="..\DynamicWind\src\TerrainSystem\ThermalCache.cs" Link="Linked\ThermalCache.cs" />
+    <Compile Include="..\DynamicWind\src\TerrainSystem\GridWindow.cs" Link="Linked\GridWindow.cs" />
     <Compile Include="..\DynamicWind\src\TerrainSystem\ClimateGrid.cs" Link="Linked\ClimateGrid.cs" />
+    <Compile Include="..\DynamicWind\src\TerrainSystem\TerrainHeightGrid.cs" Link="Linked\TerrainHeightGrid.cs" />
+    <Compile Include="..\DynamicWind\src\Config\DynamicWindConfig.cs" Link="Linked\DynamicWindConfig.cs" />
+    <Compile Include="..\DynamicWind\src\Network\Packets.cs" Link="Linked\Packets.cs" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />

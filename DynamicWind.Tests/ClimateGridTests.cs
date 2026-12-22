@@ -3,6 +3,8 @@
 using DynamicWind.TerrainSystem;
 using Xunit;
 
+namespace DynamicWind.Tests;
+
 public class ClimateGridTests
 {
     // Temperature rises to the east and rainfall rises to the south. The low byte is unused noise.
@@ -21,7 +23,7 @@ public class ClimateGridTests
     [Fact]
     public void PointBetweenNodesInterpolates()
     {
-        ClimateGrid g = ClimateGrid.Build(6400, 6400, (x, z) => (x >= 6464 ? 200 : 100) << 16);
+        ClimateGrid g = ClimateGrid.Build(6400, 6400, (x, _) => (x >= 6464 ? 200 : 100) << 16);
         Assert.True(g.TryGet(6432, 6400, out int temp, out _));
         Assert.Equal(150, temp);
     }
@@ -40,7 +42,7 @@ public class ClimateGridTests
         ClimateGrid g = ClimateGrid.Build(6400, 6400, Sample);
         ClimateGrid? d = ClimateGrid.Decode(g.OriginTileX, g.OriginTileZ, g.Width, g.Height, g.Encode());
         Assert.NotNull(d);
-        Assert.True(d!.TryGet(7040, 5760, out int temp, out int rain));
+        Assert.True(d.TryGet(7040, 5760, out int temp, out int rain));
         Assert.Equal(110, temp);
         Assert.Equal(90, rain);
     }
@@ -48,7 +50,7 @@ public class ClimateGridTests
     [Fact]
     public void DecodeRejectsBadInput()
     {
-        Assert.Null(ClimateGrid.Decode(0, 0, 1, 5, new byte[] { 1 }));
-        Assert.Null(ClimateGrid.Decode(0, 0, 4, 4, new byte[] { 1, 2, 3 }));
+        Assert.Null(ClimateGrid.Decode(0, 0, 1, 5, [1]));
+        Assert.Null(ClimateGrid.Decode(0, 0, 4, 4, [1, 2, 3]));
     }
 }

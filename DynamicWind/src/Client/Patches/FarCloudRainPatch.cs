@@ -1,5 +1,6 @@
 // Client Harmony patch that draws rain clouds over map regions that the client did not load.
 
+using System;
 using System.Reflection;
 using HarmonyLib;
 using Vintagestory.API.Common;
@@ -26,10 +27,18 @@ internal static class FarCloudRainPatch
             logger.Warning("[dynamicwind] WeatherDataReaderBase.LoadLerp not found; far clouds show no rain.");
             return;
         }
-        harmony.Patch(target, postfix: new HarmonyMethod(typeof(FarCloudRainPatch), nameof(Postfix)));
+        try
+        {
+            harmony.Patch(target, postfix: new HarmonyMethod(typeof(FarCloudRainPatch), nameof(Postfix)));
+        }
+        catch (Exception e)
+        {
+            logger.Warning("[dynamicwind] Failed to patch LoadLerp; far clouds show no rain: {0}", e);
+        }
     }
 
     // In singleplayer, the server readers also run this method. The side check skips them.
+    // ReSharper disable thrice InconsistentNaming
     private static void Postfix(WeatherDataReaderBase __instance, ICoreAPI ___api, WeatherSystemBase ___ws,
         Vec3d pos, bool useArgValues, float lerpRainCloudOverlay)
     {

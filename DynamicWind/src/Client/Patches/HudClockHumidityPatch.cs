@@ -14,10 +14,10 @@ using Vintagestory.API.Config;
 namespace DynamicWind.Client.Patches;
 
 /// <summary>
-/// Optional runtime patch that adds a separate "RH: NN%" line to the third-party "HUD Clock" mod (modid
-/// <see cref="HudClockWindPatch.HudClockModId"/>). It works next to <see cref="HudClockWindPatch"/>, which
-/// handles the wind. It does not replace the "Rainfall" line of HUD Clock. That line shows precipitation, and
-/// this mod keeps humidity out of it (see "Humidity" in CLAUDE.md).
+/// Optional runtime patch for the third-party "HUD Clock" mod (modid <see cref="HudClockWindPatch.HudClockModId"/>).
+/// It adds a separate "RH: NN%" line. It works next to <see cref="HudClockWindPatch"/>, which handles the wind. It
+/// does not replace the "Rainfall" line of HUD Clock. That line shows precipitation, and this mod keeps humidity out
+/// of it (see "Humidity" in CLAUDE.md).
 ///
 /// A closed internal enum, <c>MainHudLineKey</c>, controls the lines of HUD Clock:
 /// - <c>VisibleLineKeys()</c> is a yield iterator. It selects the visible keys.
@@ -29,13 +29,16 @@ namespace DynamicWind.Client.Patches;
 ///   1. <c>VisibleLineKeys()</c>. The postfix adds the synthetic key when the line is on. The real return
 ///      type (<c>IEnumerable&lt;MainHudLineKey&gt;</c>) uses an internal enum that this mod cannot
 ///      reference at compile time. The postfix parameter is therefore the non-generic
-///      <see cref="IEnumerable"/>. The postfix calls <c>Enumerable.Append&lt;T&gt;</c> through reflection.
-///      The runtime type of the result then implements the generic interface that the caller expects. This
-///      is required, because the foreach of the caller was compiled against that exact type.
+///      <see cref="IEnumerable"/>.
+///
+///      The postfix calls <c>Enumerable.Append&lt;T&gt;</c> through reflection. The runtime type of the result then
+///      implements the generic interface that the caller expects. This is required, because the foreach of the caller
+///      was compiled against that exact type.
 ///   2. <c>GetLineText(key)</c>. The <c>key</c> parameter is declared as <see cref="object"/>, and Harmony
 ///      boxes the inaccessible value type. The postfix returns the formatted text for the synthetic value.
-/// <c>LineKeyToElementName</c> needs no patch. Its string concat already gives a stable, unique name for
-/// any integer value, the synthetic value included.
+///
+/// <c>LineKeyToElementName</c> needs no patch. Its string concat already gives a stable, unique name for any integer
+/// value, the synthetic value included.
 ///
 /// This is the most fragile patch of the feature. It uses reflection to reach the iterator-driven layout
 /// of HUD Clock, not only a text overwrite. It therefore follows the pattern of
@@ -45,11 +48,10 @@ namespace DynamicWind.Client.Patches;
 /// - Each call reads <see cref="Config.DynamicWindClientConfig.HumidityHudClockLineEnabled"/> live, so the
 ///   player can turn the line off without a restart.
 ///
-/// Known limitation, not fixed here: <c>MainHudViewModel.IsEmpty</c> of HUD Clock decides if the whole
-/// clock HUD closes. It checks only the fixed set of built-in "IsXVisible" flags and not the synthetic
-/// line. If a player turns off every other HUD Clock line, the HUD stays closed, also with the humidity
-/// line on. That case needs every other HUD Clock setting turned off, so it does not justify a patch
-/// into <c>IsEmpty</c>.
+/// Known limitation, not fixed here. <c>MainHudViewModel.IsEmpty</c> of HUD Clock decides if the whole clock HUD
+/// closes. It checks only the fixed set of built-in "IsXVisible" flags and not the synthetic line. If a player turns
+/// off every other HUD Clock line, the HUD stays closed, also with the humidity line on. That case needs every other
+/// HUD Clock setting turned off, so it does not justify a patch into <c>IsEmpty</c>.
 /// </summary>
 internal static class HudClockHumidityPatch
 {
@@ -67,7 +69,7 @@ internal static class HudClockHumidityPatch
             Type? vmType = AccessTools.TypeByName("HudClock.Presentation.MainHud.MainHudViewModel");
             Type? keyType = AccessTools.TypeByName("HudClock.Presentation.MainHud.MainHudLineKey");
             MethodInfo? visibleLineKeys = vmType == null ? null : AccessTools.Method(vmType, "VisibleLineKeys");
-            MethodInfo? getLineText = (vmType == null || keyType == null) ? null : AccessTools.Method(vmType, "GetLineText", new[] { keyType });
+            MethodInfo? getLineText = (vmType == null || keyType == null) ? null : AccessTools.Method(vmType, "GetLineText", [keyType]);
 
             if (vmType == null || keyType == null || visibleLineKeys == null || getLineText == null)
             {
@@ -92,14 +94,16 @@ internal static class HudClockHumidityPatch
 
     private static bool Enabled => DynamicWindRuntime.ClientConfig?.HumidityHudClockLineEnabled ?? false;
 
+    // ReSharper disable once InconsistentNaming
     private static void VisibleLineKeysPostfix(ref IEnumerable __result)
     {
         if (!Enabled) return;
         object syntheticKey = Enum.ToObject(lineKeyType, SyntheticKeyValue);
-        __result = (IEnumerable)appendMethod.Invoke(null, new[] { __result, syntheticKey })!;
+        __result = (IEnumerable)appendMethod.Invoke(null, [__result, syntheticKey])!;
     }
 
-    private static void GetLineTextPostfix(object key, ref string? __result)
+    // ReSharper disable once InconsistentNaming
+    private static void GetLineTextPostfix(object? key, ref string? __result)
     {
         if (!Enabled || key == null || Convert.ToInt32(key) != SyntheticKeyValue) return;
 
