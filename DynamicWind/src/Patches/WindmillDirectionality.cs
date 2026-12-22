@@ -114,7 +114,7 @@ internal static class WindmillDirectionality
             fPropagationDir = AccessTools.Field(typeof(BEBehaviorMPBase), "propagationDir");
             if (checkWind == null || getTorque == null || fWindSpeed == null || fOwnFacing == null || fPropagationDir == null)
             {
-                logger.Warning("[dynamicwind] Windmill patch target not found; windmills keep vanilla behaviour.");
+                logger.Warning("[dynamicwind] Windmill patch target not found; windmills keep vanilla behavior.");
                 return;
             }
             harmony.Patch(checkWind, postfix: new HarmonyMethod(typeof(WindmillDirectionality), nameof(CheckWindSpeedPostfix)));
@@ -127,7 +127,7 @@ internal static class WindmillDirectionality
         }
         catch (Exception e)
         {
-            logger.Warning("[dynamicwind] Failed to patch windmill rotor; windmills keep vanilla behaviour: {0}", e);
+            logger.Warning("[dynamicwind] Failed to patch windmill rotor; windmills keep vanilla behavior: {0}", e);
         }
     }
 

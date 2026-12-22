@@ -1,4 +1,4 @@
-// Network packets of the mod: wind field state, config update request, terrain height grid and magic numbers.
+// Network packets of the mod: wind field state, config update request, terrain and climate grids, magic numbers.
 
 using DynamicWind.Config;
 using DynamicWind.PressureSystem;
@@ -55,6 +55,20 @@ public class ConfigUpdateRequestPacket
 /// </summary>
 [ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
 public class TerrainGridPacket
+{
+    public int OriginTileX;
+    public int OriginTileZ;
+    public int Width;
+    public int Height;
+    public byte[] Packed = System.Array.Empty<byte>();
+}
+
+/// <summary>
+/// Server-to-client worldgen climate window (see <c>ClimateGrid</c>) for rain and snow in map regions that the
+/// client did not load.
+/// </summary>
+[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+public class ClimateGridPacket
 {
     public int OriginTileX;
     public int OriginTileZ;

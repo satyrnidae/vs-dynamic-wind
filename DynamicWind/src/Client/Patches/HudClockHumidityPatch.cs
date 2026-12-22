@@ -16,9 +16,8 @@ namespace DynamicWind.Client.Patches;
 /// <summary>
 /// Optional runtime patch that adds a separate "RH: NN%" line to the third-party "HUD Clock" mod (modid
 /// <see cref="HudClockWindPatch.HudClockModId"/>). It works next to <see cref="HudClockWindPatch"/>, which
-/// handles the wind. It does not replace the "Rainfall" line of HUD Clock. That line already shows the
-/// humidity of this mod, because <see cref="DynamicWindModCommon.OnGetClimate"/> blends it into the live
-/// <c>Rainfall</c> (see "Humidity" in CLAUDE.md).
+/// handles the wind. It does not replace the "Rainfall" line of HUD Clock. That line shows precipitation, and
+/// this mod keeps humidity out of it (see "Humidity" in CLAUDE.md).
 ///
 /// A closed internal enum, <c>MainHudLineKey</c>, controls the lines of HUD Clock:
 /// - <c>VisibleLineKeys()</c> is a yield iterator. It selects the visible keys.

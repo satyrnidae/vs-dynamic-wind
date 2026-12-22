@@ -50,7 +50,7 @@ internal static partial class SailboatWind
             if (baseTarget == null)
             {
                 PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
-                logger.Warning("[dynamicwind] EntityBoat.SeatsToMotion not found; sailboats keep vanilla behaviour.");
+                logger.Warning("[dynamicwind] EntityBoat.SeatsToMotion not found; sailboats keep vanilla behavior.");
                 return;
             }
             var postfix = new HarmonyMethod(typeof(SailboatWind), nameof(Postfix));
@@ -68,7 +68,7 @@ internal static partial class SailboatWind
         catch (Exception e)
         {
             PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
-            logger.Warning("[dynamicwind] Failed to patch sailboat motion; sailboats keep vanilla behaviour: {0}", e);
+            logger.Warning("[dynamicwind] Failed to patch sailboat motion; sailboats keep vanilla behavior: {0}", e);
         }
     }
 
