@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using Cairo;
+using DynamicWind.Client;
 using DynamicWind.Config;
 using Vintagestory.API.Client;
 using Vintagestory.API.Common;
@@ -26,12 +27,11 @@ namespace DynamicWind.Client.MapLayers;
 /// rain and storm fringes green, and only the core with high precipitation turns red. An earlier log curve
 /// made faint rain too red.
 ///
-/// Snow cells use a separate blue-to-purple ramp. The layer selects it from the real block climate
-/// (<c>GetClimateAt</c>) where the chunk is loaded. That climate is authoritative there, and vanilla uses
-/// it too. Outside loaded chunks, no reliable rain or snow signal exists. A separate climate estimate was
-/// tried and discarded, because a wrong guess painted the wrong ramp far past the real data horizon of the
-/// radar. Those cells therefore use a third grayscale ramp with no type (<see cref="GreyStops"/>), which
-/// still shows the intensity. The gray stops match the luminance of the snow ramp (the same rec601 luma at
+/// Snow cells use a separate blue-to-purple ramp. Where the client has the map region of a cell, the layer
+/// reads the real climate (<c>GetClimateAt</c>), as vanilla does. Elsewhere, the client game has no climate, so
+/// the layer reads the worldgen climate window of the server (<see cref="FarClimate"/>). That window also feeds
+/// the precipitation amount there. A cell with neither source uses a third grayscale ramp with no type
+/// (<see cref="GrayStops"/>). The gray stops match the luminance of the snow ramp (the same rec601 luma at
 /// each step). The gray bar therefore reads as the snow ramp without color, not as a separate palette.
 ///
 /// The layer shows on the world map only and skips the minimap HUD, as the legend does.
@@ -68,17 +68,17 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     private static readonly Vec4f Cerulean = Rgb(0x34, 0x48, 0xCF);
     private static readonly Vec4f LightPurple = Rgb(0x42, 0x20, 0xA4);
 
-    // Grayscale ramp for cells outside loaded chunks, where no reliable rain or snow signal exists (see the
-    // class remarks). Each stop is the rec601 luma (0.299R + 0.587G + 0.114B) of the matching SnowStops entry.
+    // Grayscale ramp for cells with no climate data, so rain and snow are unknown (see the class remarks).
+    // Each stop is the rec601 luma (0.299R + 0.587G + 0.114B) of the matching SnowStops entry.
     // The ramp therefore reads as the snow ramp without color, not as a separate gray scale. The values are
     // SkyBlue 168, Cerulean 81 and LightPurple 57.
-    private static readonly Vec4f LightGrey = Rgb(0xA8, 0xA8, 0xA8);
-    private static readonly Vec4f MedGrey = Rgb(0x51, 0x51, 0x51);
-    private static readonly Vec4f DarkGrey = Rgb(0x39, 0x39, 0x39);
+    private static readonly Vec4f LightGray = Rgb(0xA8, 0xA8, 0xA8);
+    private static readonly Vec4f MedGray = Rgb(0x51, 0x51, 0x51);
+    private static readonly Vec4f DarkGray = Rgb(0x39, 0x39, 0x39);
 
     private static readonly Vec4f[] RainStops = { LightGreen, MedGreen, DarkGreen, DarkestGreen, Yellow, Orange, Red };
     private static readonly Vec4f[] SnowStops = { SkyBlue, Cerulean, LightPurple };
-    private static readonly Vec4f[] GreyStops = { LightGrey, MedGrey, DarkGrey };
+    private static readonly Vec4f[] GrayStops = { LightGray, MedGray, DarkGray };
 
     #endregion
 
@@ -205,7 +205,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
         {
             (Lang.Get("dynamicwind:maplegend-doppler-rain"), Lang.Get("dynamicwind:maplegend-light"), Lang.Get("dynamicwind:maplegend-storm"), RainStops),
             (Lang.Get("dynamicwind:maplegend-doppler-snow"), Lang.Get("dynamicwind:maplegend-light"), Lang.Get("dynamicwind:maplegend-heavy"), SnowStops),
-            (Lang.Get("dynamicwind:maplegend-doppler-unloaded"), Lang.Get("dynamicwind:maplegend-light"), Lang.Get("dynamicwind:maplegend-heavy"), GreyStops),
+            (Lang.Get("dynamicwind:maplegend-doppler-unloaded"), Lang.Get("dynamicwind:maplegend-light"), Lang.Get("dynamicwind:maplegend-heavy"), GrayStops),
         };
 
         // Lay out each row from top to bottom first, with the same relations as before in a chain. The exact
@@ -308,7 +308,7 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
             for (double wz = startZ; wz < maxZ; wz += cellStep)
             {
                 double cz = wz + cellStep * 0.5;
-                float precip = weather!.GetPrecipitation(cx, playerY, cz, th);
+                float precip = SamplePrecipitation(cx, playerY, cz, th, out Vec4f[] stops);
                 if (precip < MinPrecip) continue;
 
                 // Concave-up response. Normalize to the precipitation level of the storm core, then raise to a
@@ -318,7 +318,6 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
                 if (norm > 1) norm = 1;
                 double t = Math.Pow(norm, RampExponent);
 
-                Vec4f[] stops = SelectStops(cx, cz, th);
                 Vec4f color = RampColor(stops, (float)t, (float)(0.3 + 0.5 * t));
                 cells.Add(new Cell { X = cx, Z = cz, Color = color });
             }
@@ -326,24 +325,40 @@ public class DopplerRadarMapLayer : DynamicWindWorldMapLayerBase
     }
 
     /// <summary>
-    /// Selects the ramp for a radar cell. Where the chunk of the cell is loaded, the method uses the real
-    /// block climate. Near the player, that climate is available and authoritative. The vanilla rain and
-    /// snow split reads it, so the overlay must agree with it. It must not paint snow while rain falls on
-    /// the roof of the player. Outside the loaded area, <c>GetClimateAt</c> returns invalid default values
-    /// (see the class remarks). No other reliable way exists to tell rain from snow that far away. Those
-    /// cells therefore use the <see cref="GreyStops"/> ramp, which has no type, and the method does not guess.
+    /// Returns the precipitation of a radar cell and selects its ramp. A cell in a map region that the client has
+    /// uses the real climate. The rain and snow split of vanilla reads it, so the overlay must not paint snow
+    /// while rain falls on the roof of the player. A cell in another region uses the worldgen climate of the
+    /// server, with the season and the weather of that position. Without that climate, the cell keeps the vanilla
+    /// amount and gets the ramp with no type.
     /// </summary>
-    private Vec4f[] SelectStops(double x, double z, double totalDays)
+    private float SamplePrecipitation(double x, double y, double z, double totalDays, out Vec4f[] stops)
     {
-        var probe = new BlockPos((int)x, 0, (int)z, 0);
-        if (capi!.World.BlockAccessor.GetChunkAtBlockPos(probe) != null)
+        IBlockAccessor blocks = capi!.World.BlockAccessor;
+        var probe = new BlockPos((int)x, (int)y, (int)z, 0);
+        if (FarClimate.HasRegion(blocks, x, z))
         {
-            var surface = new BlockPos((int)x, capi.World.BlockAccessor.GetRainMapHeightAt(probe), (int)z, 0);
-            ClimateCondition? cc = capi.World.BlockAccessor.GetClimateAt(surface, EnumGetClimateMode.NowValues, totalDays);
-            if (cc != null) return cc.Temperature < SnowThresholdTemp ? SnowStops : RainStops;
+            var surface = new BlockPos((int)x, capi.World.SeaLevel, (int)z, 0);
+            if (blocks.GetChunkAtBlockPos(probe) != null) surface.Y = blocks.GetRainMapHeightAt(probe);
+            ClimateCondition? cc = blocks.GetClimateAt(surface, EnumGetClimateMode.NowValues, totalDays);
+            stops = cc == null ? GrayStops : StopsFor(cc.Temperature);
+            return weather!.GetPrecipitation(x, y, z, totalDays);
         }
-        return GreyStops;
+
+        ClimateCondition? far = FarClimate.WorldgenAt(capi.World, x, y, z);
+        if (far == null)
+        {
+            stops = GrayStops;
+            return weather!.GetPrecipitation(x, y, z, totalDays);
+        }
+
+        // GetClimateAt overwrites the values of `far`, so the precipitation reads the worldgen values first.
+        float precip = weather!.GetPrecipitation(probe, totalDays, far);
+        ClimateCondition now = blocks.GetClimateAt(probe, far, EnumGetClimateMode.ForSuppliedDateValues, totalDays);
+        stops = StopsFor(now.Temperature);
+        return precip;
     }
+
+    private static Vec4f[] StopsFor(float temperature) => temperature < SnowThresholdTemp ? SnowStops : RainStops;
 
     private static Vec4f RampColor(Vec4f[] stops, float t, float alpha)
     {

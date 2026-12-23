@@ -142,7 +142,7 @@ public class WindFieldSimulation
     // ... this x the radius of the caught cell.
     private static double OcclusionCatchTargetRadiusFactor => MagicNumbers.Current.Server.Fronts.OcclusionCatchTargetRadiusFactor;
     // Weaker cells are not catch or reach targets.
-    private static float OcclusionNeighbourMinStrength => MagicNumbers.Current.Server.Fronts.OcclusionNeighbourMinStrength;
+    private static float OcclusionNeighborMinStrength => MagicNumbers.Current.Server.Fronts.OcclusionNeighborMinStrength;
     // growth / (1 + this x |delta AirMassTemp|).
     private static double DeltaTSlowdownScale => MagicNumbers.Current.Server.Fronts.DeltaTSlowdownScale;
     // How long the cell renders the occluded symbol.
@@ -632,8 +632,8 @@ public class WindFieldSimulation
                 if (!c.IsLow) continue; // Highs do not occlude.
 
                 double poleSign = field.PolewardZSign(c.Z);
-                int coldTarget = FindNearestCellOnSide(i, 0.0, -poleSign, OcclusionNeighbourMinStrength);
-                int warmTarget = FindNearestCellOnSide(i, 0.0, poleSign, OcclusionNeighbourMinStrength);
+                int coldTarget = FindNearestCellOnSide(i, 0.0, -poleSign, OcclusionNeighborMinStrength);
+                int warmTarget = FindNearestCellOnSide(i, 0.0, poleSign, OcclusionNeighborMinStrength);
 
                 double coldMult = ReachGrowthMult(c, coldTarget);
                 double warmMult = ReachGrowthMult(c, warmTarget);

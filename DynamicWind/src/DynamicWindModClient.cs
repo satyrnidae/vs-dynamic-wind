@@ -42,6 +42,18 @@ public class DynamicWindModClient : DynamicWindModCommon
         terrainGrid = grid;
     }
 
+    private void OnClimateGridReceived(ClimateGridPacket packet)
+    {
+        ClimateGrid? grid = ClimateGrid.Decode(packet.OriginTileX, packet.OriginTileZ, packet.Width, packet.Height,
+            packet.Packed);
+        if (grid == null)
+        {
+            Mod.Logger.Warning("[dynamicwind] Ignoring malformed climate grid packet.");
+            return;
+        }
+        DynamicWindRuntime.ClientClimateGrid = grid;
+    }
+
     #region Setup
 
     public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
@@ -111,6 +123,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         ClientChannel.SetMessageHandler<DynamicWindConfig>(OnConfigReceived);
         ClientChannel.SetMessageHandler<WindFieldState>(OnStateReceived);
         ClientChannel.SetMessageHandler<TerrainGridPacket>(OnTerrainGridReceived);
+        ClientChannel.SetMessageHandler<ClimateGridPacket>(OnClimateGridReceived);
         ClientChannel.SetMessageHandler<MagicNumbersPacket>(OnMagicNumbersReceived);
 
         // Sail trim diagnostics (".dwind sail" and ".dwind sailgraph"). Trim input comes from Ctrl+A/D
@@ -121,6 +134,7 @@ public class DynamicWindModClient : DynamicWindModCommon
 
         harmony = new Harmony("dynamicwind.client");
         CloudRendererPatch.Apply(harmony, api, Mod.Logger);
+        FarCloudRainPatch.Apply(harmony, Mod.Logger);
         // Sailboat thrust runs on both sides. EntityBoat drives SeatsToMotion from OnRenderFrame on the client
         // for prediction and from OnGameTick on the server. Trim makes any difference between the two visible,
         // so the client must evaluate the same model and not the vanilla constant.
@@ -240,6 +254,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         if (harmony != null) PatchGuard.Release(harmony.Id);
         harmony?.UnpatchAll("dynamicwind.client");
         DynamicWindRuntime.ClientField = null;
+        DynamicWindRuntime.ClientClimateGrid = null;
         DynamicWindRuntime.ClientSyncedConfig = null;
         DynamicWindRuntime.ClientConfig = null;
         DynamicWindRuntime.ClientModSystem = null;

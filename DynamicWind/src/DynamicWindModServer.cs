@@ -13,6 +13,7 @@ using DynamicWind.WindSystem;
 using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.Server;
+using Vintagestory.ServerMods;
 
 namespace DynamicWind;
 
@@ -111,6 +112,7 @@ public class DynamicWindModServer : DynamicWindModCommon
     {
         sim.CapturePlayerSnapshot();
         SyncTerrainGrids();
+        SyncClimateGrids();
         double now = sapi.World.Calendar.TotalHours;
 
         // Fronts are a pure, deterministic function of the synced pressure cells, so the client computes them
@@ -124,74 +126,119 @@ public class DynamicWindModServer : DynamicWindModCommon
         }
     }
 
-    // For each player, the center (world x, z) of the last terrain window that the server sent. A uid in
-    // `terrainGridPending` has a build in progress. Only the main thread uses these maps. The build itself
-    // runs on the thread pool.
-    private readonly Dictionary<string, (double X, double Z)> terrainGridSent = new();
-    private readonly HashSet<string> terrainGridPending = new();
+    // The state of one kind of player window. `Sent` holds, for each player, the center (world x, z) of the last
+    // window that the server sent. A uid in `Pending` has a build in progress. Only the main thread uses these
+    // maps. The build itself runs on the thread pool.
+    private sealed class WindowState
+    {
+        public readonly Dictionary<string, (double X, double Z)> Sent = new();
+        public readonly HashSet<string> Pending = new();
+    }
 
-    /// <summary>
-    /// Keeps the terrain window of each player current. It sends a window to a player who has none. It sends a
-    /// new one when the player moves <see cref="TerrainHeightGrid.ResendDistance"/> from its center. The method
-    /// does nothing if orographic wind is off or no sampler exists. The sampling runs off the main thread, as
-    /// the simulation thread already calls the sampler. The main thread then gets the packet and sends it.
-    /// </summary>
+    private readonly WindowState terrainWindows = new();
+    private readonly WindowState climateWindows = new();
+
+    /// <summary>Keeps the terrain window of each player current. It does nothing if orographic wind is off or no
+    /// sampler exists. The sampling runs off the main thread, as the simulation thread already calls the
+    /// sampler.</summary>
     private void SyncTerrainGrids()
     {
         if (sampler == null || !Config.OrographicEnabled) return;
+        var sam = sampler;
+        SyncWindows<TerrainGridPacket>(terrainWindows, "terrain", (px, pz) =>
+        {
+#pragma warning disable CA1416
+            TerrainHeightGrid grid = TerrainHeightGrid.Build(px, pz, (x, z) => (int)sam.GetBlockColumnHeight(x, z));
+#pragma warning restore CA1416
+            return (new TerrainGridPacket
+            {
+                OriginTileX = grid.OriginTileX,
+                OriginTileZ = grid.OriginTileZ,
+                Width = grid.Width,
+                Height = grid.Height,
+                Packed = grid.Encode(),
+            }, grid.Center);
+        });
+    }
+
+    /// <summary>Keeps the worldgen climate window of each player current. Each build gets its own sampler,
+    /// because a sampler is not safe to share between threads.</summary>
+    private void SyncClimateGrids()
+    {
+        var genMaps = sapi.ModLoader.GetModSystem<GenMaps>();
+        if (genMaps?.climateGen == null) return; // This world type has no climate generator.
+        int regionSize = sapi.WorldManager.RegionSize;
+        int mapSizeX = sapi.WorldManager.MapSizeX, mapSizeZ = sapi.WorldManager.MapSizeZ;
+        SyncWindows<ClimateGridPacket>(climateWindows, "climate", (px, pz) =>
+        {
+            var climate = WorldgenClimateSampler.TryCreate(genMaps, regionSize, mapSizeX, mapSizeZ);
+            if (climate == null) return null;
+            ClimateGrid grid = ClimateGrid.Build(px, pz, climate.ClimateAt);
+            return (new ClimateGridPacket
+            {
+                OriginTileX = grid.OriginTileX,
+                OriginTileZ = grid.OriginTileZ,
+                Width = grid.Width,
+                Height = grid.Height,
+                Packed = grid.Encode(),
+            }, grid.Center);
+        });
+    }
+
+    /// <summary>
+    /// Sends a window to each player who has none, and a new one when the player moves
+    /// <see cref="TerrainHeightGrid.ResendDistance"/> from its center. <paramref name="build"/> runs off the
+    /// main thread and gets the position of the player. The main thread then sends the packet.
+    /// </summary>
+    private void SyncWindows<TPacket>(WindowState state, string kind,
+        System.Func<double, double, (TPacket Packet, (double X, double Z) Center)?> build)
+    {
         foreach (IPlayer p in sapi.World.AllOnlinePlayers)
         {
             if (p is not IServerPlayer player || player.ConnectionState != EnumClientState.Playing) continue;
             var entity = player.Entity;
             if (entity == null) continue;
             string uid = player.PlayerUID;
-            if (terrainGridPending.Contains(uid)) continue;
+            if (state.Pending.Contains(uid)) continue;
             double px = entity.Pos.X, pz = entity.Pos.Z;
-            if (terrainGridSent.TryGetValue(uid, out var c))
+            if (state.Sent.TryGetValue(uid, out var c))
             {
                 double dx = px - c.X, dz = pz - c.Z;
                 if (dx * dx + dz * dz < TerrainHeightGrid.ResendDistance * TerrainHeightGrid.ResendDistance) continue;
             }
 
-            terrainGridPending.Add(uid);
-            var sam = sampler;
-#pragma warning disable CA1416
+            state.Pending.Add(uid);
             Task.Run(() =>
             {
-                TerrainHeightGrid? grid = null;
-                try { grid = TerrainHeightGrid.Build(px, pz, (x, z) => (int)sam.GetBlockColumnHeight(x, z)); }
-                catch (Exception e) { Mod.Logger.Error("[dynamicwind] Terrain grid build failed: {0}", e); }
+                (TPacket Packet, (double X, double Z) Center)? window = null;
+                try { window = build(px, pz); }
+                catch (Exception e) { Mod.Logger.Error("[dynamicwind] The {0} grid build failed: {1}", kind, e); }
                 sapi.Event.EnqueueMainThreadTask(() =>
                 {
-                    terrainGridPending.Remove(uid);
-                    if (grid == null) return;
+                    state.Pending.Remove(uid);
+                    if (window is not { } built) return;
                     // The player can be gone. The resend rules above handle every other case.
                     IServerPlayer? target = sapi.World.PlayerByUid(uid) as IServerPlayer;
                     if (target == null || target.ConnectionState != EnumClientState.Playing) return;
-                    terrainGridSent[uid] = grid.Centre;
-                    ServerChannel.SendPacket(new TerrainGridPacket
-                    {
-                        OriginTileX = grid.OriginTileX,
-                        OriginTileZ = grid.OriginTileZ,
-                        Width = grid.Width,
-                        Height = grid.Height,
-                        Packed = grid.Encode(),
-                    }, target);
-                }, "dynamicwind-terraingrid");
+                    state.Sent[uid] = built.Center;
+                    ServerChannel.SendPacket(built.Packet, target);
+                }, "dynamicwind-" + kind + "grid");
             });
-#pragma warning restore CA1416
         }
     }
 
     private void OnPlayerDisconnect(IServerPlayer player)
     {
-        // The map keeps no entry for a player who left. A rejoin sends a new window.
-        terrainGridSent.Remove(player.PlayerUID);
+        // The maps keep no entry for a player who left. A rejoin sends new windows.
+        terrainWindows.Sent.Remove(player.PlayerUID);
+        climateWindows.Sent.Remove(player.PlayerUID);
     }
 
     private void OnPlayerJoin(IServerPlayer player)
     {
-        terrainGridSent.Remove(player.PlayerUID); // A new client needs a window, also if the server sent one before.
+        // A new client needs its windows, also if the server sent them before.
+        terrainWindows.Sent.Remove(player.PlayerUID);
+        climateWindows.Sent.Remove(player.PlayerUID);
         // The shared magic numbers go first. OnConfigReceived and OnStateReceived on the client read the field
         // parameters that this packet sets.
         ServerChannel.SendPacket(new MagicNumbersPacket { Shared = MagicNumbers.Current.Shared }, player);

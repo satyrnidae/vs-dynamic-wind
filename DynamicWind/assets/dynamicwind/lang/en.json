@@ -7,7 +7,7 @@
     "description-MaxActiveCells": "Maximum number of pressure systems active at once; new spawns and thermal seeds are skipped while at this cap.",
     "setting-MaxActiveCells": "Max active pressure systems",
 
-    "description-HumidityEnabled": "Derive humidity from terrain (worldgen rainfall noise + water proximity), pressure systems, and fine noise, blending it into live Rainfall. Off leaves vanilla Rainfall untouched.",
+    "description-HumidityEnabled": "Derive humidity from terrain (worldgen rainfall noise + water proximity), pressure systems, and fine noise, for the HUD Clock line and the Immersive Body Temperature compat. It does not change rain.",
     "setting-HumidityEnabled": "Dynamic humidity",
     "description-HumidityBodyTempCompatEnabled": "If the Immersive Body Temperature mod is installed, let dynamic humidity reduce its cooling effectiveness and slow outdoor wetness drying.",
     "setting-HumidityBodyTempCompatEnabled": "Body temperature mod compat",
@@ -102,7 +102,7 @@
 
     "maplegend-doppler-rain": "Rain",
     "maplegend-doppler-snow": "Snow",
-    "maplegend-doppler-unloaded": "Unloaded",
+    "maplegend-doppler-unloaded": "Unknown type",
     "maplegend-light": "Light",
     "maplegend-storm": "Storm",
     "maplegend-heavy": "Heavy",

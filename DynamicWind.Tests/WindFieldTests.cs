@@ -86,7 +86,7 @@ public class WindFieldTests
         new() { X = x, Z = z, Strength = strength, Radius = 5000f, RadiusMinor = 5000f, StormLikelihood = 1f };
 
     [Fact]
-    public void Low_CirculatesCounterClockwise_EastOfCentreBlowsNorth()
+    public void Low_CirculatesCounterClockwise_EastOfCenterBlowsNorth()
     {
         WindField f = Flat(At(0, 0, 1.0f));
         var w = f.WindAt(3000, 0, 0);
@@ -95,7 +95,7 @@ public class WindFieldTests
     }
 
     [Fact]
-    public void High_CirculatesClockwise_EastOfCentreBlowsSouth()
+    public void High_CirculatesClockwise_EastOfCenterBlowsSouth()
     {
         WindField f = Flat(At(0, 0, -1.0f));
         var w = f.WindAt(3000, 0, 0);
@@ -114,7 +114,7 @@ public class WindFieldTests
     }
 
     [Fact]
-    public void LowCirculation_WestOfCentreBlowsSouth()
+    public void LowCirculation_WestOfCenterBlowsSouth()
     {
         // The radial vector (-1, 0) gives the CCW tangent (0, +1), which is south.
         var w = Flat(At(0, 0, 1.0f)).WindAt(-3000, 0, 0);
@@ -154,7 +154,7 @@ public class WindFieldTests
     }
 
     [Fact]
-    public void PolewardZSign_FallsBackToMapCentreWithoutLatitudeFunc()
+    public void PolewardZSign_FallsBackToMapCenterWithoutLatitudeFunc()
     {
         var f = new WindField { MapCenterZ = 1000 };
         Assert.Equal(-1.0, f.PolewardZSign(0));
@@ -181,7 +181,7 @@ public class WindFieldTests
     }
 
     [Fact]
-    public void PolewardZSign_LatitudeFuncOverridesMapCentre()
+    public void PolewardZSign_LatitudeFuncOverridesMapCenter()
     {
         // z = 100 is north of MapCenterZ, so the fallback gives -1. The latitude increases there, so the real
         // value is +1.

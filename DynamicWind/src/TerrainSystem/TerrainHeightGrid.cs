@@ -41,7 +41,7 @@ public sealed class TerrainHeightGrid
     }
 
     /// <summary>The world-space center of the window.</summary>
-    public (double X, double Z) Centre =>
+    public (double X, double Z) Center =>
         ((OriginTileX + (Width - 1) / 2.0) * TileSize, (OriginTileZ + (Height - 1) / 2.0) * TileSize);
 
     public short NodeAt(int ix, int iz) => data[iz * Width + ix];
@@ -109,10 +109,10 @@ public sealed class TerrainHeightGrid
 
     /// <summary>Samples a window around the center point with <paramref name="sample"/>, which maps world
     /// x and z to a height.</summary>
-    public static TerrainHeightGrid Build(double centreX, double centreZ, Func<int, int, int> sample)
+    public static TerrainHeightGrid Build(double centerX, double centerZ, Func<int, int, int> sample)
     {
-        int cx = (int)Math.Floor(centreX / TileSize);
-        int cz = (int)Math.Floor(centreZ / TileSize);
+        int cx = (int)Math.Floor(centerX / TileSize);
+        int cz = (int)Math.Floor(centerZ / TileSize);
         int ox = cx - HalfExtentTiles, oz = cz - HalfExtentTiles;
         int n = HalfExtentTiles * 2 + 1;
         var values = new short[n * n];

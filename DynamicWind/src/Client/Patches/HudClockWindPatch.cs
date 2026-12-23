@@ -8,6 +8,7 @@ using Vintagestory.API.Client;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
 
 namespace DynamicWind.Client.Patches;
 
@@ -72,6 +73,10 @@ internal static class HudClockWindPatch
     {
         BlockPos? pos = (posProviderField.GetValue(__instance) as Delegate)?.DynamicInvoke() as BlockPos;
         if (pos == null) return;
+
+        // HUD Clock runs its first tick during world load. The vanilla wind handler throws a null reference
+        // until the client weather system finishes the load. HUD Clock shows 0 until then, so keep its value.
+        if (capi.ModLoader.GetModSystem<WeatherSystemBase>()?.WeatherDataSlowAccess == null) return;
 
         // The HUD Clock provider gives the foot position of the player. The occlusion checks (room and
         // skylight) must use the head position, because the head decides sky access. A player in a shallow
