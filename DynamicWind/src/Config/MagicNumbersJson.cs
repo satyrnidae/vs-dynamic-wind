@@ -1,4 +1,4 @@
-// JSON text form of MagicNumbers: the default file text and the parser. It has no game types.
+// JSON text form of MagicNumbers. It holds the default file text and the parser. It has no game types.
 
 using System;
 using System.Collections.Generic;
@@ -16,7 +16,8 @@ public static class MagicNumbersJson
         "// UNSUPPORTED. These values tune Dynamic Wind internals. Out-of-range values revert to defaults. "
         + "Bad values can break wind, weather or saves. Delete this file to restore the defaults.";
 
-    /// <summary>Returns the default file text: the warning comment, then the defaults as indented JSON.</summary>
+    /// <summary>Returns the default file text. The text is the warning comment and then the defaults as indented
+    /// JSON.</summary>
     public static string DefaultFileText() =>
         HeaderComment + Environment.NewLine
         + JsonConvert.SerializeObject(new MagicNumbers(), Formatting.Indented) + Environment.NewLine;

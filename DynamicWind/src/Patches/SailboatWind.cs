@@ -19,7 +19,7 @@ namespace DynamicWind.Patches;
 /// - windBoost comes from the local wind speed only.
 /// - angleBoost comes only from the position of the trimmed sail relative to the wind (see
 ///   <see cref="EntityBehaviorSailTrim"/>), not from the travel direction of the boat. Near full feather,
-///   it blends toward <see cref="SailCrosswindEfficiency"/> (see <see cref="CrosswindBlendedAngleBoost"/>).
+///   it blends toward <c>CrosswindEfficiency</c> (see <see cref="CrosswindBlendedAngleBoost"/>).
 /// If <c>SailboatSailAngleEnabled</c> is off, the postfix uses the older curve of hull heading against wind.
 ///
 /// The patch goes on the base type, and subclasses inherit it. If the EntityShipwrightBoat mod is present and
@@ -29,14 +29,6 @@ namespace DynamicWind.Patches;
 /// </summary>
 internal static partial class SailboatWind
 {
-    #region Constants
-
-    // These were DynamicWindConfig settings. They now come from magicnumbers.json (see MagicNumbers).
-    private static float SailboatTailwindMaxBoost => MagicNumbers.Current.Shared.Sailboat.LegacyTailwindMaxBoost;
-    private static float SailboatHeadwindMaxPenalty => MagicNumbers.Current.Shared.Sailboat.LegacyHeadwindMaxPenalty;
-
-    #endregion
-
     #region Harmony Patch Entry Point
 
     public static void Apply(Harmony harmony, ILogger logger)
@@ -50,7 +42,7 @@ internal static partial class SailboatWind
             if (baseTarget == null)
             {
                 PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
-                logger.Warning("[dynamicwind] EntityBoat.SeatsToMotion not found; sailboats keep vanilla behaviour.");
+                logger.Warning("[dynamicwind] EntityBoat.SeatsToMotion not found; sailboats keep vanilla behavior.");
                 return;
             }
             var postfix = new HarmonyMethod(typeof(SailboatWind), nameof(Postfix));
@@ -68,10 +60,11 @@ internal static partial class SailboatWind
         catch (Exception e)
         {
             PatchGuard.Unclaim(nameof(SailboatWind), harmony.Id);
-            logger.Warning("[dynamicwind] Failed to patch sailboat motion; sailboats keep vanilla behaviour: {0}", e);
+            logger.Warning("[dynamicwind] Failed to patch sailboat motion; sailboats keep vanilla behavior: {0}", e);
         }
     }
 
+    // ReSharper disable twice InconsistentNaming
     private static void Postfix(EntityBoat __instance, ref Vec2d __result)
     {
         EnumAppSide side = __instance.World.Side;
@@ -84,24 +77,15 @@ internal static partial class SailboatWind
         if (cfg.SailboatSailAngleEnabled) HandleCtrlTrim(__instance, ref __result);
 
         // Continue only when the boat is under sail.
-        if (__instance.WatchedAttributes.GetInt("sailPosition", 0) <= 0) return;
+        if (__instance.WatchedAttributes.GetInt("sailPosition") <= 0) return;
 
         // Use the same wind sample as Evaluate, so the thrust, the billow and the sail graph always agree.
         if (!SampleWind(__instance, field, out double len, out double wx, out double wz)) return;
 
-        // The travel direction is -viewVector, because the boat moves opposite to its view vector for
-        // ForwardSpeed > 0. The sail normal rotates away from this reference frame. The frame is still
-        // necessary, although the thrust no longer depends directly on the travel direction.
-        Vec3f vv = __instance.Pos.GetViewVector();
-        double tx = -vv.X;
-        double tz = -vv.Z;
-        double tl = Math.Sqrt(tx * tx + tz * tz);
-        if (tl < 1e-6) return;
-        tx /= tl;
-        tz /= tl;
+        if (!TryTravelDirection(__instance, out double tx, out double tz)) return;
 
-        // Dead calm does not automatically mean no thrust. windBoost alone applies its -15% floor at speed 0,
-        // so a well-trimmed sail still moves slowly in dead calm and does not stop.
+        // Dead calm does not automatically mean no thrust. The term windBoost alone applies its floor at speed 0.
+        // A well-trimmed sail therefore still moves slowly in dead calm.
 
         // Vanilla sets paddleForce to zero whenever the sails are up. With sailPosition > 0, all of __result.X
         // is therefore the sail term. A direct scale of it fully replaces the sail force.
@@ -118,14 +102,14 @@ internal static partial class SailboatWind
     /// Trim control. While the player holds Ctrl, the turn keys of the tiller (A/D, which map to
     /// <c>EntityControls.Left/Right</c>) swing the sail and not the hull. The method reads
     /// <c>EntityBehaviorSeatable.ControllingControls</c>. That is the synced, server-authoritative control
-    /// state that the vanilla SeatsToMotion just used for the turn term of <paramref name="__result"/>. The
+    /// state that the vanilla SeatsToMotion just used for the turn term of <paramref name="result"/>. The
     /// method uses no separate hotkey or packet, so it needs no extra network traffic and works the same on
-    /// both sides. It must run in the same postfix that produced the turn term. The suppression of the turn
-    /// term and the redirect of Left/Right to the sail must happen together. Otherwise the hull keeps turning
-    /// under Ctrl while the sail also swings. This is the only trim input path. An earlier path with bracket
-    /// keys and a packet was removed after this path worked.
+    /// both sides. It must run in the same postfix that produced the turn term.
+    ///
+    /// The suppression of the turn term and the redirect of Left/Right to the sail must happen together. Otherwise
+    /// the hull keeps turning under Ctrl while the sail also swings. This is the only trim input path.
     /// </summary>
-    private static void HandleCtrlTrim(EntityBoat boat, ref Vec2d __result)
+    private static void HandleCtrlTrim(EntityBoat boat, ref Vec2d result)
     {
         EntityBehaviorSeatable? seatable = boat.GetBehavior<EntityBehaviorSeatable>();
         EntityControls? controls = seatable?.ControllingControls;
@@ -138,7 +122,7 @@ internal static partial class SailboatWind
             return;
         }
 
-        __result.Y = 0; // Suppress the vanilla turn term while Ctrl sends A/D to the trim.
+        result.Y = 0; // Suppress the vanilla turn term while Ctrl sends A/D to the trim.
         sbyte dir = 0;
         if (controls.Left) dir--;
         if (controls.Right) dir++;
@@ -149,33 +133,36 @@ internal static partial class SailboatWind
 
     #region Wind and Angle Boost Calculation
 
-    /// <summary>
-    /// Returns the thrust multiplier for the constant vanilla sail force: <c>1 + windBoost + angleBoost</c>.
-    /// The two terms are independent of each other and of the travel direction of the boat.
-    ///
-    /// <c>windBoost</c> is linear in the wind speed only (<see cref="WindSpeedFraction"/>). It has no clamp
-    /// above 100%, so a storm keeps raising the boost. It is -15% in dead calm and +25% at the "100%"
-    /// reference wind. Its only floor is at speed 0, because wind speed cannot be negative.
-    ///
-    /// <c>angleBoost</c> is a function of <c>cosGamma</c> only. <c>cosGamma</c> is the alignment between the
-    /// wind and the sail normal (<see cref="SailNormal"/>). It does not depend on the boat heading. The term
-    /// is +25% at pure tailwind, -25% at pure headwind and 0% at pure crosswind. The half from crosswind to
-    /// tailwind is a plain ramp between those two points.
-    ///
-    /// The half from headwind to crosswind is not a plain ramp. When the sail turns off dead headwind, trim
-    /// earns a "tacking" bonus that peaks near +15%. The peak is well above both endpoints of that half. The
-    /// bonus then falls back to 0% at crosswind. A parabola (<c>K*s*(1-s)</c>) gives this shape. It is zero
-    /// at both ends for any <c>K</c>, so the -25% headwind floor and the 0% crosswind point stay exact for
-    /// any peak value.
-    ///
-    /// Past a trim of <see cref="SailboatTackBoostAngleDeg"/>, the angle term also blends toward
-    /// <see cref="SailCrosswindEfficiency"/> (see <see cref="CrosswindBlendedAngleBoost"/>).
-    /// </summary>
+    /// <summary>Returns the horizontal unit vector of the travel direction. The direction is -viewVector, because
+    /// the boat moves opposite to its view vector for ForwardSpeed > 0. The sail normal rotates away from this
+    /// reference frame. Returns false if the view vector has no horizontal part.</summary>
+    private static bool TryTravelDirection(EntityBoat boat, out double tx, out double tz)
+    {
+        Vec3f vv = boat.Pos.GetViewVector();
+        tx = -vv.X;
+        tz = -vv.Z;
+        double length = Math.Sqrt(tx * tx + tz * tz);
+        if (length < 1e-6) return false;
+        tx /= length;
+        tz /= length;
+        return true;
+    }
+
+    /// <summary>Returns the cosine of the angle between the wind and the sail normal, at the current trim angle of
+    /// the boat.</summary>
+    private static double SailAlignment(EntityBoat boat, double tx, double tz, double wx, double wz,
+        out double trimAngleDeg)
+    {
+        trimAngleDeg = boat.GetBehavior<EntityBehaviorSailTrim>()?.CurrentAngleDeg ?? 0f;
+        (double nx, double nz) = SailNormal(tx, tz, trimAngleDeg);
+        return GameMath.Clamp(wx * nx + wz * nz, -1.0, 1.0);
+    }
+
+    /// <summary>Returns the thrust multiplier for the vanilla sail force at the current trim of the boat. See
+    /// <see cref="FactorForCosGamma"/> and "Thrust model" in CLAUDE.md.</summary>
     private static double TrimmedFactor(EntityBoat boat, double tx, double tz, double wx, double wz, double windSpeed)
     {
-        double trimAngleDeg = boat.GetBehavior<EntityBehaviorSailTrim>()?.CurrentAngleDeg ?? 0f;
-        (double nx, double nz) = SailNormal(tx, tz, trimAngleDeg);
-        double cosGamma = GameMath.Clamp(wx * nx + wz * nz, -1.0, 1.0);
+        double cosGamma = SailAlignment(boat, tx, tz, wx, wz, out double trimAngleDeg);
         return FactorForCosGamma(cosGamma, windSpeed, trimAngleDeg);
     }
 
@@ -232,24 +219,16 @@ internal static partial class SailboatWind
 
         if (!SampleWind(boat, field, out double len, out double wx, out double wz)) return default;
 
-        Vec3f vv = boat.Pos.GetViewVector();
-        double tx = -vv.X;
-        double tz = -vv.Z;
-        double tl = Math.Sqrt(tx * tx + tz * tz);
-        if (tl < 1e-6) return default;
-        tx /= tl;
-        tz /= tl;
+        if (!TryTravelDirection(boat, out double tx, out double tz)) return default;
 
-        int sailPosition = boat.WatchedAttributes.GetInt("sailPosition", 0);
+        int sailPosition = boat.WatchedAttributes.GetInt("sailPosition");
 
         if (!cfg.SailboatSailAngleEnabled)
         {
             return new SailState(true, len, tx * wx + tz * wz, 0, 0, sailPosition, false);
         }
 
-        double trimAngleDeg = boat.GetBehavior<EntityBehaviorSailTrim>()?.CurrentAngleDeg ?? 0f;
-        (double nx, double nz) = SailNormal(tx, tz, trimAngleDeg);
-        double cosGamma = GameMath.Clamp(wx * nx + wz * nz, -1.0, 1.0);
+        double cosGamma = SailAlignment(boat, tx, tz, wx, wz, out double trimAngleDeg);
         return new SailState(true, len, cosGamma, WindBoost(len), CrosswindBlendedAngleBoost(cosGamma, trimAngleDeg), sailPosition, true);
     }
 
@@ -264,8 +243,8 @@ internal static partial class SailboatWind
     {
         double align = tx * wx + tz * wz; // A value in [-1, 1].
         return 1.0 + (align >= 0
-            ? SailboatTailwindMaxBoost * align
-            : SailboatHeadwindMaxPenalty * align);
+            ? SailboatTuning.LegacyTailwindMaxBoost * align
+            : SailboatTuning.LegacyHeadwindMaxPenalty * align);
     }
 
     #endregion

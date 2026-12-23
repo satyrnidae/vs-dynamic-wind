@@ -53,7 +53,7 @@ and links the rest of the world to it.
 - Moving lows have warm fronts and cold fronts. A cold front can catch another system.
   This makes an occluded front, and the low then fades faster.
 - Air masses have a temperature. Fronts change the local temperature.
-- Humidity follows terrain, water, and pressure. It changes the rainfall value.
+- Humidity follows terrain, water, and pressure. It does not change rain.
   An optional line shows humidity in the HUD Clock mod. An optional link to Immersive
   Body Temperature uses humidity.
 
@@ -104,23 +104,27 @@ same wind function locally. No per-block wind data is sent.
 
 ## Configuration
 
-Settings are in the server JSON config. The server syncs them to clients. With ConfigLib,
-each setting also shows in an in-game GUI. Changes need the `controlserver` privilege on
-a multiplayer server. The singleplayer host has it.
+All settings files are in `ModConfig/dynamicwind/`. With ConfigLib, the settings also show in
+an in-game GUI.
 
-The config has 16 flat settings. Almost all are on/off toggles:
+`config.json` holds 11 server settings. The server syncs them to clients. Changes need the
+`controlserver` privilege on a multiplayer server. The singleplayer host has it.
 
-- Wind: `SeasonalBias`, `AdvectWithWind`, `OrographicEnabled`, `CloudsFollowWind`
+- Wind: `SeasonalBias`, `AdvectWithWind`, `OrographicEnabled`
 - Pressure cells: `MaxActiveCells` (default 2)
-- Humidity: `HumidityEnabled`, `HumidityHudClockLineEnabled`,
-  `HumidityBodyTempCompatEnabled`
+- Humidity: `HumidityEnabled`, `HumidityBodyTempCompatEnabled`
 - Shelter: `OcclusionEnabled`, `OcclusionRoomsZeroWind`
 - Windmills and boats: `WindmillDirectionality`, `SailboatEnabled`,
   `SailboatSailAngleEnabled`
+
+`client.json` holds 5 settings of each player:
+
+- Display: `CloudsFollowWind`, `HumidityHudClockLineEnabled`
 - Map layers (start state only): `WindDirectionMapLayerVisibleByDefault`,
   `FrontMapLayerVisibleByDefault`, `DopplerRadarMapLayerVisibleByDefault`
 
-Strengths, rates, sizes, and angles are fixed in the code. They are not settings.
+`magicnumbers.json` holds the strengths, rates, sizes, and angles. These values are
+unsupported tuning values, and ConfigLib does not show them.
 
 ## Compatibility
 

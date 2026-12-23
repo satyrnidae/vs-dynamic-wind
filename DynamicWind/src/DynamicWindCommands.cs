@@ -1,6 +1,7 @@
-// Server chat commands for debugging: /dwind debug, /dwind cells and /dwind sail.
+// Server chat commands (/dwind debug, /dwind cells and /dwind sail) for debugging.
 
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using DynamicWind.Config;
@@ -16,10 +17,10 @@ using Vintagestory.GameContent;
 
 namespace DynamicWind;
 
-/// <summary>Server debug and inspection commands: <c>/dwind debug</c>, <c>/dwind cells</c> and
-/// <c>/dwind sail</c>. The client commands (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) are in
-/// <c>Client/SailDiagnosticsCommands</c>. Server (<c>/</c>) and client (<c>.</c>) chat commands register
-/// on different APIs, so the trees are separate. Both use the same <c>dwind</c> root name for consistency.</summary>
+/// <summary>The server debug and inspection commands <c>/dwind debug</c>, <c>/dwind cells</c> and <c>/dwind sail</c>.
+/// The client commands (<c>.dwind sail</c>, <c>.dwind sailgraph</c>) are in <c>Client/SailDiagnosticsCommands</c>.
+/// Server (<c>/</c>) and client (<c>.</c>) chat commands register on different APIs, so the trees are separate. Both
+/// use the same <c>dwind</c> root name for consistency.</summary>
 internal static class DynamicWindCommands
 {
     #region Registration
@@ -47,7 +48,8 @@ internal static class DynamicWindCommands
 
     #region Debug Command
 
-    private static TextCommandResult Debug(TextCommandCallingArgs args, ICoreServerAPI api, WindField field, DynamicWindConfig config)
+    private static TextCommandResult Debug(TextCommandCallingArgs args, ICoreServerAPI api, WindField field,
+        DynamicWindConfig _)
     {
         Entity? e = args.Caller.Entity;
         if (e == null) return TextCommandResult.Error(Lang.Get("dynamicwind:command-error-not-player"));
@@ -77,11 +79,12 @@ internal static class DynamicWindCommands
 
     /// <summary>
     /// Reports the full sail trim chain for the boat that the caller sits in. A broken control then points to
-    /// one link. The report shows if the behavior is attached (the entity patch applied), if the baked
-    /// <c>rotatesail</c> swing animation is active (the shape patch applied), and if the angle moves while
-    /// a key is held. It shows only the server state. The client runs its own copy for rendering.
+    /// one link. The report shows three states. The behavior is attached if the entity patch applied. The baked
+    /// <c>rotatesail</c> swing animation is active if the shape patch applied. The angle moves while a key is held.
+    ///
+    /// It shows only the server state. The client runs its own copy for rendering.
     /// </summary>
-    private static TextCommandResult Sail(TextCommandCallingArgs args, ICoreServerAPI api, DynamicWindConfig config)
+    private static TextCommandResult Sail(TextCommandCallingArgs args, ICoreServerAPI _, DynamicWindConfig config)
     {
         Entity? caller = args.Caller.Entity;
         if (caller is not EntityPlayer player) return TextCommandResult.Error(Lang.Get("dynamicwind:command-error-not-player"));
@@ -108,7 +111,9 @@ internal static class DynamicWindCommands
         }
 
         sb.AppendLine(Lang.Get("dynamicwind:command-sail-behavior-state", boat.WatchedAttributes.GetInt("sailPosition"),
-            trim.TargetAngleDeg.ToString("0.0"), trim.CurrentAngleDeg.ToString("0.0"), trim.TrimIntent.ToString("+0;-0;0")));
+            trim.TargetAngleDeg.ToString("0.0", CultureInfo.InvariantCulture),
+            trim.CurrentAngleDeg.ToString("0.0", CultureInfo.InvariantCulture),
+            trim.TrimIntent.ToString("+0;-0;0")));
         sb.AppendLine(Lang.Get(trim.SwingAnimationActive
             ? "dynamicwind:command-sail-swing-active"
             : "dynamicwind:command-sail-swing-inactive", EntityBehaviorSailTrim.SwingAnimCode));
@@ -128,7 +133,7 @@ internal static class DynamicWindCommands
 
     #region Cells Command
 
-    private static TextCommandResult Cells(TextCommandCallingArgs args, ICoreServerAPI api, WindField field)
+    private static TextCommandResult Cells(TextCommandCallingArgs _, ICoreServerAPI api, WindField field)
     {
         double th = api.World.Calendar.TotalHours;
         var sb = new StringBuilder();

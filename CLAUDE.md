@@ -50,9 +50,15 @@ world follows that direction.
 
 ### Clouds
 
-- A Harmony postfix on `CloudRenderer.CloudTick` and on `FluffyClouds.CloudRendererMap.CloudTick` turns the
-  cloud drift vector to the wind bearing.
+- A Harmony postfix on `CloudRenderer.CloudTick` and on `FluffyClouds.CloudRendererMap.CloudTick` sets the
+  cloud speed to the velocity of the precipitation drift (see "Cloud and precipitation drift"). The clouds and
+  the rain therefore move together.
 - The cloud-quality setting selects one of the two renderers, so the mod patches both.
+- The renderer advances its offset by `speed x seconds x SpeedOfTime / 60`. The speed is therefore
+  `drift per hour x CalendarSpeedMul / 60` (`Utils/CloudMotion`).
+- The cloud velocity is global. It does not use the local circulation of a pressure cell.
+- A Harmony postfix on `WeatherDataReaderBase.LoadLerp` (`Client/Patches/FarCloudRainPatch`) adds rain clouds
+  over map regions that the client did not load (see "Worldgen climate window"). Vanilla draws none there.
 
 ### Windmills
 
@@ -101,9 +107,9 @@ world follows that direction.
   the calm-baseline `RefSpeed`).
 - An edge-triggered creak (`TurnSqueakSound`) plays once per change from aligned to turning. Its volume
   scales with the size of the swing.
-- Both sounds listen to the `PauseResume` event of the engine and stop while the game is paused. The tick
-  listener also stops during pause, so a sound that started just before a pause would otherwise loop
-  through it.
+- The whirring sound listens to the `PauseResume` event of the engine and stops while the game is paused.
+  The tick listener also stops during pause, so a sound that started just before a pause would otherwise
+  loop through it. The creak is a one-shot sound and has no pause handler.
 - Rendering and sound run on the client only. The server tracks placement and support. If the support
   block disappears, the vane drops itself, as a torch does.
 - The vanes have no config knobs. `RotorvaneSpeedMult` and similar values are magic numbers (see
@@ -157,7 +163,7 @@ feathered).
   reference are two independent paths to the same joint assignment. Each element needs only one.
 - The target angle is in `WatchedAttributes` (`dynamicwind:sailAngle`). It is therefore
   server-authoritative, synced and persisted with no extra code.
-- Both sides ease their own copy toward the target at `SailboatSwingRateDegPerSec`. This keeps them
+- Both sides ease their own copy toward the target at `SailboatTrimRateDegPerSec`. This keeps them
   converged without streaming the angle.
 - Both sides scrub the same animation in `OnGameTick`. A frame scrub has no ordering race with the blend of
   the animator. It only has to happen before the next blend.
@@ -533,9 +539,10 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
   - The signed pressure term (+ low, - high).
   - Low-amplitude noise, salted differently from the `Meander` call of the jetstream so the two do not
     correlate.
-- `DynamicWindModCommon` blends the vanilla `climate.Rainfall` toward it (`HumidityRainfallBlendWeight` =
-  0.7, gated by config `HumidityEnabled`). The vanilla Rainfall readout therefore reflects it with no patch.
-- Two more consumers, each with its own gate:
+- **Humidity does not write `climate.Rainfall`.** In a live lookup, vanilla stores the precipitation
+  intensity there, and the rain particles read it. An earlier version blended humidity into it (0.7). Rain then
+  fell under a clear radar, and storms fell weaker than the radar showed.
+- Two consumers, each with its own gate:
   - `Client/Patches/HudClockHumidityPatch` adds a separate "RH: NN%" line to the third-party HUD Clock mod
     (config `HumidityHudClockLineEnabled`).
   - `Compat/ImmersiveBodyTemperatureCompat` feeds humidity into the discomfort and wetness-drying math of
@@ -544,6 +551,7 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
 ### Cloud and precipitation drift
 
 `WeatherCoupling.DriftPrefix` and `WindField.CloudDriftAt` move the precipitation pattern with the wind.
+`CloudRendererPatch` moves the clouds at the same velocity.
 
 - The vanilla precipitation noise barely moves and never follows the wind.
   - `getPrecipNoise` samples at `posX/18 + totalDays*18` and has **no time term on Z**. The pattern
@@ -571,6 +579,23 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
   gap.
 - The postfix reads the true position through Harmony `__state`. Pressure cells live in world space, not in
   the drifting frame of the noise field.
+
+### Worldgen climate window
+
+The client game has no climate for a map region that it did not load. A lookup there returns one fixed value.
+
+- The server computes the worldgen climate with a private copy of `GenMaps.climateGen`
+  (`TerrainSystem/WorldgenClimateSampler`). It makes the same call as `GenMaps.OnMapRegionGen`, so the values
+  match the climate map that the region gets later. It does not apply the climate that story locations force.
+- **The copy is necessary.** The generator holds its random seed in a field, and the world generation thread
+  uses the original. A call on the shared object can corrupt world generation. One sampler serves one thread.
+- `TerrainSystem/ClimateGrid` holds one temperature byte and one rainfall byte per 64-block node, ±48 tiles.
+  The server sends it on join and again after `ResendDistance`, as it does for the terrain window.
+- `Client/FarClimate` turns a node into a `ClimateCondition`. The season and the weather come from the
+  `GetClimateAt(pos, baseClimate, mode, totalDays)` overload.
+- `ClimateGrid` and `TerrainHeightGrid` share the window math and the wire form through `TerrainSystem/GridWindow`.
+- Consumers: the Doppler radar and `FarCloudRainPatch`. Both use the window only where the client has no map
+  region.
 
 ### Fronts
 
@@ -904,12 +929,12 @@ The `rotatesail` animation holds the baked clew rope rig (see "Sailboats"). The 
     pressure field of the client.
   - It samples `GetPrecipitation` on a grid that coarsens like the isobar grid.
   - Rain colors come from a 7-stop green→yellow→orange→red ramp with intensity raised to a power curve
-    (`RampExponent` = 2). It is not logarithmic, because an earlier log curve made faint rain too red. Light
+    (`RampExponent` = 1.5, red at `RampFullPrecip` = 3.0). It is not logarithmic, because an earlier log curve made faint rain
+    too red. Light
     rain and storm fringes stay green, and only the storm core turns red, as on real radar.
-  - Snow cells use a 3-stop blue→cerulean→light-purple ramp. The layer reads the real block climate, so it
-    knows the precipitation type only where the chunk is loaded.
-  - Cells outside loaded chunks use a third grayscale ramp (`GreyStops`) with no precipitation type. The
-    layer does not guess rain or snow there.
+  - Snow cells use a 3-stop blue→cerulean→light-purple ramp. Where the client has the map region, the layer
+    reads the real climate. Elsewhere it reads the worldgen climate window for both the type and the amount.
+  - Cells with neither source use a third grayscale ramp (`GrayStops`) with no precipitation type.
   - Config `DopplerRadarMapLayerVisibleByDefault` sets only the initial visibility. The toggle then persists
     to a client setting.
 
@@ -1027,9 +1052,11 @@ lets Harmony patches reach the field and config of their side.
     to its default and does not clamp. A failed cross-field check (for example `CellRadiusMin <=
     CellRadiusMax`) resets every value in that check. `MagicNumbersTests` checks that every number has a
     range that holds its default.
-  - `MagicNumbers.Current` is one immutable snapshot, swapped with one volatile write. Code reads it through
-    expression-bodied static properties at the old constant name, for example
-    `private static double MinStrength => MagicNumbers.Current.Server.Cells.MinStrength;`.
+  - `MagicNumbers.Current` is one immutable snapshot, swapped with one volatile write. Do not add a property that
+    forwards one value. A class declares one accessor for each group that it reads, for example
+    `private static MagicNumbers.CellsGroup CellsTuning => MagicNumbers.Current.Server.Cells;`, and reads
+    `CellsTuning.MinStrength`. A single use can read the full path.
+  - The documentation of a value goes on its property in `MagicNumbers.cs`, not at the place that reads it.
   - `Shared` holds every value that both sides must agree on: the deterministic `WindField`, thermal,
     humidity, climate shift, weather coupling and sailboat model. The server sends it first on join
     (`MagicNumbersPacket`, registered last on the channel). The client validates it and keeps its own
@@ -1039,7 +1066,7 @@ lets Harmony patches reach the field and config of their side.
   - UI layout pixels, palette colors, persistence keys and structural constants (`ThermalCache.MaxEntries`,
     `TerrainHeightGrid.TileSize`, `WindReference.Speed`, `SimIntervalMs`) stay `const` in code.
   - To add a value, add a property with a default and a `[MagicRange]` to the right group, then read it
-    through a static property. A value that a `const` expression or an attribute uses must stay `const`.
+    through the group accessor. A value that a `const` expression or an attribute uses must stay `const`.
 - **Graceful degrade:** every Harmony patch finds its target through `AccessTools`. If the target or a field
   is missing, the patch logs and does nothing. A game update therefore cannot crash the mod, and gameplay
   wind still works.
@@ -1093,6 +1120,7 @@ lets Harmony patches reach the field and config of their side.
 - `Vintagestory.GameContent.EntityBoat.SeatsToMotion` (both sides), and `EntityShipwrightBoat` if present.
   `EntityBoat` drives it from `OnRenderFrame` on the client for prediction and from `OnGameTick` on the
   server. Trim makes any divergence visibly rubber-band.
+- `Vintagestory.GameContent.WeatherDataReaderBase.LoadLerp` (client): the far cloud rain postfix.
 - `Vintagestory.GameContent.WeatherSystemBase.GetRainCloudness` (both sides): the weather coupling postfix
   and the drift prefix.
 - **No patch for sail trim.** `EntityBoat.OnInteract` already walks `SidedProperties.Behaviors` and calls
@@ -1150,7 +1178,7 @@ merge through pull requests.
   - It compiles chosen mod sources into the test assembly with `<Compile Include="..\DynamicWind\src\...">`.
     It does not reference the mod project.
   - The linked files are `AngleMath`, `EllipseGeometry`, `Vec2Math`, `WindReference`, `PressureCell`,
-    `WindField`, `SailboatWindMath`, `MagicNumbers`, `MagicNumbersJson`, `ThermalCache` and `PatchGuard`.
+    `WindField`, `SailboatWindMath`, `MagicNumbers`, `MagicNumbersJson`, `ThermalCache`, `ClimateGrid`, `CloudMotion` and `PatchGuard`.
     The project references the Newtonsoft.Json package for `MagicNumbersJson`.
   - Small stubs in `DynamicWind.Tests/Stubs/` replace the game API that those files touch (`Vec2d`,
     `GameMath`, and an empty `Network` type). Stubs must keep the real signatures.

@@ -30,24 +30,30 @@ namespace DynamicWind.Compat;
 /// The compat runs on the server only. The modifiers of <c>EntityBehaviorBodyTemperature</c> tick on the
 /// server, because entity and watched attribute state is server-authoritative. The class therefore reads
 /// <see cref="DynamicWindRuntime.ServerField"/> and <see cref="DynamicWindRuntime.ServerConfig"/> directly.
-/// It does not select a side as <see cref="Patches.WeatherCoupling"/> does.
+/// It does not select a side as <see cref="WeatherCoupling"/> does.
 ///
 /// <see cref="Config.DynamicWindConfig.HumidityBodyTempCompatEnabled"/> gates the whole compat. The compat
 /// reaches into the private tick logic of another mod, and any update can change those internals. It must
 /// therefore be easy to turn off. The caller checks the flag before <see cref="Apply"/>, so a world that
 /// loads with the flag off never patches. The postfixes check it again on every call, together with
-/// <see cref="Config.DynamicWindConfig.HumidityEnabled"/>. A live config change therefore turns the compat
-/// off without a restart. To turn it on after a load with the flag off, restart the game.
+/// <see cref="Config.DynamicWindConfig.HumidityEnabled"/>.
+///
+/// A live config change therefore turns the compat off without a restart. To turn it on after a load with the flag
+/// off, restart the game.
 /// </summary>
 internal static class ImmersiveBodyTemperatureCompat
 {
+    private static MagicNumbers.BodyTemperatureGroup BodyTemperatureTuning =>
+        MagicNumbers.Current.Server.BodyTemperature;
+
     public const string ModId = "warmweathereffects";
 
     private const string ModifiersNamespace = "VS_ImmersiveBodyTemperature.Modifiers";
 
     #region Reflection setup
 
-    // Apply finds these members once. Both postfixes use them.
+    // Apply finds these members once.
+    // Both postfixes use them.
     private static PropertyInfo? entityGetter;       // TemperatureModifier.Entity (protected get).
     private static MethodInfo? temperatureSetter;     // TemperatureModifier.Temperature (protected set).
     private static PropertyInfo? wetnessProp;          // WetnessModifier.Wetness (private get and set).
@@ -59,47 +65,66 @@ internal static class ImmersiveBodyTemperatureCompat
     {
         if (!PatchGuard.TryClaim(nameof(ImmersiveBodyTemperatureCompat), harmony.Id)) return;
 
-        Type? temperatureModifierType = AccessTools.TypeByName(ModifiersNamespace + ".TemperatureModifier");
-        Type? humidityModifierType = AccessTools.TypeByName(ModifiersNamespace + ".HumidityModifier");
-        Type? wetnessModifierType = AccessTools.TypeByName(ModifiersNamespace + ".WetnessModifier");
-        Type? modConfigServerType = AccessTools.TypeByName("VS_ImmersiveBodyTemperature.ModConfigServer");
-
-        entityGetter = temperatureModifierType == null ? null : AccessTools.Property(temperatureModifierType, "Entity");
-        temperatureSetter = temperatureModifierType == null ? null : AccessTools.PropertySetter(temperatureModifierType, "Temperature");
-        MethodInfo? humidityCalc = humidityModifierType == null ? null : AccessTools.Method(humidityModifierType, "InternalCalculate");
-        MethodInfo? wetnessCalc = wetnessModifierType == null ? null : AccessTools.Method(wetnessModifierType, "InternalCalculate");
-        wetnessProp = wetnessModifierType == null ? null : AccessTools.Property(wetnessModifierType, "Wetness");
-        lastWetnessUpdateProp = wetnessModifierType == null ? null : AccessTools.Property(wetnessModifierType, "LastWetnessUpdateTotalHours");
-        modConfigServerInstanceProp = modConfigServerType == null ? null : AccessTools.Property(modConfigServerType, "Instance");
-        wetnessDrySpeedProp = modConfigServerType == null ? null : AccessTools.Property(modConfigServerType, "WetnessDrySpeed");
-
-        if (entityGetter == null || temperatureSetter == null || humidityCalc == null || wetnessCalc == null
-            || wetnessProp == null || lastWetnessUpdateProp == null || modConfigServerInstanceProp == null || wetnessDrySpeedProp == null)
+        if (!TryFindMembers(out MethodInfo? humidityCalc, out MethodInfo? wetnessCalc))
         {
             PatchGuard.Unclaim(nameof(ImmersiveBodyTemperatureCompat), harmony.Id);
-            logger.Warning("[dynamicwind] Immersive Body Temperature compat targets not found; skipping (mod may have updated internals).");
+            logger.Warning("[dynamicwind] Immersive Body Temperature compat targets not found; skipping (mod may have "
+                + "updated internals).");
             return;
         }
 
-        harmony.Patch(humidityCalc, postfix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(HumidityPostfix)));
-        harmony.Patch(wetnessCalc,
-            prefix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPrefix)),
-            postfix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPostfix)));
-        logger.Notification("[dynamicwind] Immersive Body Temperature compat enabled (humidity -> cooling effectiveness + wetness drying).");
+        try
+        {
+            harmony.Patch(humidityCalc!, postfix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat),
+                nameof(HumidityPostfix)));
+            harmony.Patch(wetnessCalc!,
+                prefix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPrefix)),
+                postfix: new HarmonyMethod(typeof(ImmersiveBodyTemperatureCompat), nameof(WetnessPostfix)));
+            logger.Notification(
+                "[dynamicwind] Immersive Body Temperature compat enabled "
+            + "(humidity -> cooling effectiveness + wetness drying).");
+        }
+        catch (Exception e)
+        {
+            PatchGuard.Unclaim(nameof(ImmersiveBodyTemperatureCompat), harmony.Id);
+            logger.Warning("[dynamicwind] Failed to patch Immersive Body Temperature; compat disabled: {0}", e);
+        }
     }
+
+    /// <summary>Finds each member that the compat uses. Returns false if one of them is missing.</summary>
+    private static bool TryFindMembers(out MethodInfo? humidityCalc, out MethodInfo? wetnessCalc)
+    {
+        Type? temperature = AccessTools.TypeByName(ModifiersNamespace + ".TemperatureModifier");
+        Type? humidity = AccessTools.TypeByName(ModifiersNamespace + ".HumidityModifier");
+        Type? wetness = AccessTools.TypeByName(ModifiersNamespace + ".WetnessModifier");
+        Type? config = AccessTools.TypeByName("VS_ImmersiveBodyTemperature.ModConfigServer");
+
+        entityGetter = Property(temperature, "Entity");
+        temperatureSetter = Property(temperature, "Temperature")?.GetSetMethod(nonPublic: true);
+        humidityCalc = Method(humidity, "InternalCalculate");
+        wetnessCalc = Method(wetness, "InternalCalculate");
+        wetnessProp = Property(wetness, "Wetness");
+        lastWetnessUpdateProp = Property(wetness, "LastWetnessUpdateTotalHours");
+        modConfigServerInstanceProp = Property(config, "Instance");
+        wetnessDrySpeedProp = Property(config, "WetnessDrySpeed");
+
+        object?[] members =
+        [
+            entityGetter, temperatureSetter, humidityCalc, wetnessCalc, wetnessProp, lastWetnessUpdateProp,
+            modConfigServerInstanceProp, wetnessDrySpeedProp
+        ];
+        return Array.TrueForAll(members, m => m != null);
+    }
+
+    private static PropertyInfo? Property(Type? type, string name) =>
+        type == null ? null : AccessTools.Property(type, name);
+
+    private static MethodInfo? Method(Type? type, string name) =>
+        type == null ? null : AccessTools.Method(type, name);
 
     #endregion
 
     #region Humidity patch
-
-    /// <summary>Below this temperature, humidity does not reduce evaporative cooling. The effect applies only
-    /// when the body tries to lose heat.</summary>
-    private static double WarmThresholdC => MagicNumbers.Current.Server.BodyTemperature.WarmThresholdC;
-    // The effect fades in over this many degC above the threshold.
-    private static double WarmFadeRangeC => MagicNumbers.Current.Server.BodyTemperature.WarmFadeRangeC;
-
-    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
-    private static float HumidityDiscomfortMax => MagicNumbers.Current.Server.BodyTemperature.HumidityDiscomfortMax;
 
     /// <summary>Returns the server field, or null if the compat is off in the live config.</summary>
     private static WindField? ActiveField()
@@ -109,6 +134,7 @@ internal static class ImmersiveBodyTemperatureCompat
         return DynamicWindRuntime.ServerField;
     }
 
+    // ReSharper disable once InconsistentNaming
     private static void HumidityPostfix(object __instance)
     {
         WindField? field = ActiveField();
@@ -121,22 +147,20 @@ internal static class ImmersiveBodyTemperatureCompat
         double humidity = field.HumidityAt(entity.Pos.X, entity.Pos.Z, totalHours);
 
         double warmth = entity.World.BlockAccessor
-            .GetClimateAt(entity.Pos.AsBlockPos, EnumGetClimateMode.NowValues, 0.0)?.Temperature ?? 20f;
-        double warmFactor = (warmth - WarmThresholdC) / WarmFadeRangeC;
+            .GetClimateAt(entity.Pos.AsBlockPos)?.Temperature ?? 20f;
+        double warmFactor = (warmth - BodyTemperatureTuning.WarmThresholdC) / BodyTemperatureTuning.WarmFadeRangeC;
         if (warmFactor < 0) warmFactor = 0; else if (warmFactor > 1) warmFactor = 1;
         if (warmFactor <= 0) return;
 
-        float discomfort = (float)(HumidityDiscomfortMax * humidity * warmFactor);
-        temperatureSetter!.Invoke(__instance, new object[] { discomfort });
+        float discomfort = (float)(BodyTemperatureTuning.HumidityDiscomfortMax * humidity * warmFactor);
+        temperatureSetter!.Invoke(__instance, [discomfort]);
     }
 
     #endregion
 
     #region Wetness patch
 
-    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
-    private static float HumidityWetnessDryingSuppression => MagicNumbers.Current.Server.BodyTemperature.HumidityWetnessDryingSuppression;
-
+    // ReSharper disable twice InconsistentNaming
     private static void WetnessPrefix(object __instance, out (Entity? entity, double lastUpdateHours, float wetnessBefore) __state)
     {
         var entity = entityGetter!.GetValue(__instance) as Entity;
@@ -145,6 +169,7 @@ internal static class ImmersiveBodyTemperatureCompat
         __state = (entity, lastUpdate, wetnessBefore);
     }
 
+    // ReSharper disable twice InconsistentNaming
     private static void WetnessPostfix(object __instance, (Entity? entity, double lastUpdateHours, float wetnessBefore) __state)
     {
         WindField? field = ActiveField();
@@ -163,14 +188,14 @@ internal static class ImmersiveBodyTemperatureCompat
         object modConfigServer = modConfigServerInstanceProp!.GetValue(null)!;
         double drySpeed = (float)wetnessDrySpeedProp!.GetValue(modConfigServer)!;
 
-        double restore = HumidityWetnessDryingSuppression * humidity * hoursElapsed * drySpeed;
+        double restore = BodyTemperatureTuning.HumidityWetnessDryingSuppression * humidity * hoursElapsed * drySpeed;
         if (restore <= 0) return;
 
         float wetnessAfter = (float)wetnessProp!.GetValue(__instance)!;
         // Restore no more than this tick dried, and clamp the result to the valid range [0, 1].
         float newWetness = (float)Math.Min(__state.wetnessBefore, wetnessAfter + restore);
         if (newWetness < 0f) newWetness = 0f; else if (newWetness > 1f) newWetness = 1f;
-        wetnessProp!.SetValue(__instance, newWetness);
+        wetnessProp.SetValue(__instance, newWetness);
     }
 
     #endregion

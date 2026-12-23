@@ -1,4 +1,4 @@
-// Server pressure simulation: spawns, moves, evolves and expires the pressure cells on its own thread.
+// Server pressure simulation. It spawns, moves, evolves and expires the pressure cells on its own thread.
 
 using System;
 using System.Collections.Generic;
@@ -16,9 +16,9 @@ using Vintagestory.API.Util;
 namespace DynamicWind.WindSystem;
 
 /// <summary>
-/// Server-authoritative pressure system simulation. It spawns low and high cells far upwind of a random
-/// player, advects them on the local wind, expires old cells and saves the set with the world. It writes
-/// directly into the shared <see cref="WindField"/> that the hook reads.
+/// Server-authoritative pressure system simulation. It spawns low and high cells far upwind of a random player and
+/// advects them on the local wind. It also expires old cells and saves the set with the world. It writes directly
+/// into the shared <see cref="WindField"/> that the hook reads.
 ///
 /// It runs on its own dedicated thread (see <see cref="Start"/>/<see cref="Stop"/>), not on the main server
 /// tick. The per-cell math (advection, the O(n^2) neighbor search of occlusion, the climate samples of the
@@ -32,167 +32,29 @@ namespace DynamicWind.WindSystem;
 /// per tick (see <see cref="CapturePlayerSnapshot"/>) into an immutable array. The sim thread reads that
 /// array without a lock.
 /// </summary>
-public class WindFieldSimulation
+public class WindFieldSimulation(ICoreServerAPI sapi, WindField field, DynamicWindConfig config)
 {
+    private static MagicNumbers.CellsGroup CellsTuning => MagicNumbers.Current.Server.Cells;
+    private static MagicNumbers.FrontsGroup FrontsTuning => MagicNumbers.Current.Server.Fronts;
+    private static MagicNumbers.SpawnGroup SpawnTuning => MagicNumbers.Current.Server.Spawn;
+
     private const string SaveKey = "dynamicwind:state";
-
-    #region Dispersal / Bernoulli / strength constants
-
-    // Dispersal: radius growth and strength decay per game hour. A cell spawns at a strength of 0.4 to 2.6
-    // and expires below MinStrength. The decay rate therefore gives a natural lifespan of about 150 to 280 h.
-    // That covers the 95 to 190 h that a cell needs to advect in from SpawnDistanceBlocks. A faster decay
-    // makes systems fade before they reach a player.
-    // The radius growth in blocks per hour.
-    private static double DispersalSpreadPerHour => MagicNumbers.Current.Server.Cells.DispersalSpreadPerHour;
-    // The e-folding rate of the strength.
-    private static double DispersalDecayPerHour => MagicNumbers.Current.Server.Cells.DispersalDecayPerHour;
-    // The strength push per (speed-1) per hour at strength 1.
-    private static double BernoulliPerHour => MagicNumbers.Current.Server.Cells.BernoulliPerHour;
-    private static double MaxStrength => MagicNumbers.Current.Server.Cells.MaxStrength;
-    // Below this strength, a cell has dispersed.
-    private static double MinStrength => MagicNumbers.Current.Server.Cells.MinStrength;
-    private static double MaxRadius => MagicNumbers.Current.Server.Cells.MaxRadius;
-    // A cell despawns when it is farther than this distance plus its own radius from every online player.
-    private static double DespawnMargin => MagicNumbers.Current.Server.Spawn.DespawnMargin;
-
-    // These were DynamicWindConfig settings. They now come from magicnumbers.json (see MagicNumbers).
-    private static float LowSpawnRatePerDay => MagicNumbers.Current.Server.Spawn.LowSpawnRatePerDay;
-    private static float HighSpawnRatePerDay => MagicNumbers.Current.Server.Spawn.HighSpawnRatePerDay;
-    private static float CellRadiusMin => MagicNumbers.Current.Server.Cells.CellRadiusMin;
-    private static float CellRadiusMax => MagicNumbers.Current.Server.Cells.CellRadiusMax;
-    private static float WeatherPressureCoupling => MagicNumbers.Current.Server.Cells.WeatherPressureCoupling;
-    private static float AdvectionSpeed => MagicNumbers.Current.Server.Cells.AdvectionSpeed;
-
-    #endregion
 
     #region Advection / orientation constants
 
-    // Velocity easing (AdvectWithWind). On each tick, a cell does not jump to the local background wind. It
-    // eases its own velocity toward that target exponentially. This gives real inertia. A cell therefore
-    // responds to nearby circulation and the base jetstream over several hours and does not jump to a new
-    // velocity in one tick.
-    private static double VelocityEaseRatePerHour => MagicNumbers.Current.Server.Cells.VelocityEaseRatePerHour;
-
     // Air mass movement bias. The AirMassTemp of a cell rotates its target advection bearing toward the pole
-    // (warm) or the equator (cold). The shape is the same as the tilt of the base jetstream angle by
-    // WindField.SeasonalBiasZ. "Poleward" and "equatorward" therefore stay relative to the local flow and are
-    // not a flat push along the Z axis. See AirMassBiasedAngle.
+    // (warm) or the equator (cold). WindField.SeasonalBiasZ tilts the base jetstream angle in the same way.
+    // "Poleward" and "equatorward" therefore stay relative to the local flow. They are not a flat push along the Z
+    // axis. See AirMassBiasedAngle.
     // About 25 deg at |AirMassTemp| = 1.
-    private static double AirMassTempMoveBiasMaxAngle => MagicNumbers.Current.Server.Cells.AirMassTempMoveBiasMaxAngleDeg * Math.PI / 180.0;
-
-    // Ellipse shape. The along-stream (minor) axis grows slower than the cross-stream (major) axis, so cells
-    // become more eccentric as they age. A cell is already slightly elliptical at spawn and not a perfect
-    // circle.
-    // The growth rate of the minor axis as a fraction of the major.
-    private static double MinorDispersalFactor => MagicNumbers.Current.Server.Cells.MinorDispersalFactor;
-    // The minor/major ratio at spawn is 85% +/- 10%.
-    private static double SpawnMinorRatioMin => MagicNumbers.Current.Server.Spawn.SpawnMinorRatioMin;
-    private static double SpawnMinorRatioMax => MagicNumbers.Current.Server.Spawn.SpawnMinorRatioMax;
-
-    // Spawn ranges, each [min, max). The lifetime is a hard cap past the lifespan from decay (see
-    // DispersalDecayPerHour), so decay ends most cells. Highs spawn as strong as lows. A weak high decays
-    // below the marker and front threshold before it reaches the populated area. A strength range of 0.4 to
-    // 2.6 gives a 6.5x spread against MaxStrength, so weak and intense systems feel different.
-    // Blocks per hour, scaled by BaseStrength.
-    private static double SpawnAdvectSpeedMin => MagicNumbers.Current.Server.Spawn.SpawnAdvectSpeedMin;
-    private static double SpawnAdvectSpeedMax => MagicNumbers.Current.Server.Spawn.SpawnAdvectSpeedMax;
-    private static double SpawnAdvectMinBaseStrength => MagicNumbers.Current.Server.Spawn.SpawnAdvectMinBaseStrength;
-    private static double LowLifetimeHoursMin => MagicNumbers.Current.Server.Spawn.LowLifetimeHoursMin;
-    private static double LowLifetimeHoursMax => MagicNumbers.Current.Server.Spawn.LowLifetimeHoursMax;
-    private static double HighLifetimeHoursMin => MagicNumbers.Current.Server.Spawn.HighLifetimeHoursMin;
-    private static double HighLifetimeHoursMax => MagicNumbers.Current.Server.Spawn.HighLifetimeHoursMax;
-    // |strength|. Highs take the negative value.
-    private static double SpawnStrengthMin => MagicNumbers.Current.Server.Spawn.SpawnStrengthMin;
-    private static double SpawnStrengthMax => MagicNumbers.Current.Server.Spawn.SpawnStrengthMax;
-
-    // The exponential approach rate per hour to the velocity bearing.
-    private static double OrientationEaseRate => MagicNumbers.Current.Server.Cells.OrientationEaseRate;
-    // Below this speed in blocks per hour, the orientation stays fixed.
-    private static double MinSpeedForOrientation => MagicNumbers.Current.Server.Cells.MinSpeedForOrientation;
-
-    #endregion
-
-    #region Front / occlusion constants
-
-    // Storm likelihood. It builds slowly over the life of a low, as its fronts sharpen with the maturity of
-    // the system. It then drops at occlusion (see ApplyOcclusion), as the storm weakens.
-    private static double StormLikelihoodGrowthPerHour => MagicNumbers.Current.Server.Cells.StormLikelihoodGrowthPerHour;
-
-    // Front reach. The cold (equatorward) and warm (poleward) front sides of each low carry their own radial
-    // reach multiplier (PressureCell.ColdFrontReach and WarmFrontReach). Both grow every hour. At the base
-    // rate, the cold side grows faster than the warm side, because real cold fronts advect and extend faster.
-    // The two sides therefore move and expand at different rates and do not form one symmetric contour.
-    // DeltaTSlowdownScale in ApplyOcclusion also changes the base rate of each side. A similar air mass ahead
-    // offers little resistance, so the front advances near its base rate. A very different air mass slows it.
-    private static double ColdReachGrowthPerHour => MagicNumbers.Current.Server.Fronts.ColdReachGrowthPerHour;
-    private static double WarmReachGrowthPerHour => MagicNumbers.Current.Server.Fronts.WarmReachGrowthPerHour;
-    private static double MaxFrontReach => MagicNumbers.Current.Server.Fronts.MaxFrontReach;
-
-    // Occlusion. The faster cold front of one low catches another pressure cell (low or high) on its
-    // equatorward side. This is a real two-cell event, not a fixed ratio against its own warm front and not
-    // an age timer. The reach of the cold front must exceed OcclusionCatchMinReach before a catch can occur.
-    // Cells are sized to overlap into broad blobs, so the radius of a new cell can already overlap a neighbor
-    // at reach 1. This guard prevents an instant catch.
-    // The growth rate on a side scales with |delta AirMassTemp| to the cell on that side. A small delta
-    // (similar air masses) barely slows the base rate. A large delta (very different air masses) slows it
-    // much more. See DeltaTSlowdownScale.
-    private static float OcclusionCatchMinReach => MagicNumbers.Current.Server.Fronts.OcclusionCatchMinReach;
-    // Catch distance <= this x reach x own radius + ...
-    private static double OcclusionCatchRadiusFactor => MagicNumbers.Current.Server.Fronts.OcclusionCatchRadiusFactor;
-    // ... this x the radius of the caught cell.
-    private static double OcclusionCatchTargetRadiusFactor => MagicNumbers.Current.Server.Fronts.OcclusionCatchTargetRadiusFactor;
-    // Weaker cells are not catch or reach targets.
-    private static float OcclusionNeighbourMinStrength => MagicNumbers.Current.Server.Fronts.OcclusionNeighbourMinStrength;
-    // growth / (1 + this x |delta AirMassTemp|).
-    private static double DeltaTSlowdownScale => MagicNumbers.Current.Server.Fronts.DeltaTSlowdownScale;
-    // How long the cell renders the occluded symbol.
-    private static double OccludedVisualHours => MagicNumbers.Current.Server.Fronts.OccludedVisualHours;
-    // Occlusion cuts the remaining lifetime to this fraction.
-    private static double OcclusionDeathSpeedup => MagicNumbers.Current.Server.Fronts.OcclusionDeathSpeedup;
-    // Storms drop hard after occlusion.
-    private static float OcclusionAftermathStormLikelihood => MagicNumbers.Current.Server.Fronts.OcclusionAftermathStormLikelihood;
-
-    #endregion
-
-    #region Weather feedback / air-mass constants
-
-    // Weather to pressure feedback. The weather map pushes the strength of each cell. Clear skies push toward
-    // high (-), clouds toward low (+) and storms strongly toward low. Cloud cover below this value is clear.
-    private static double ClearCloudThreshold => MagicNumbers.Current.Server.Cells.ClearCloudThreshold;
-    // The extra push toward low per unit of precipitation (storms).
-    private static double StormForcingGain => MagicNumbers.Current.Server.Cells.StormForcingGain;
-
-    // Air mass temperature. This is the intrinsic warm or cold character of each cell, independent of low or
-    // high pressure. The spawn sets it once from the birth latitude, the season and random jitter. See
-    // ComputeAirMassTemp.
-    // A birth nearer a pole gives a colder air mass.
-    private static double AirMassLatitudeWeight => MagicNumbers.Current.Server.Cells.AirMassLatitudeWeight;
-    // Summer in the birth hemisphere is warmer, and winter is colder.
-    private static double AirMassSeasonWeight => MagicNumbers.Current.Server.Cells.AirMassSeasonWeight;
-    // The random spread (+/-) in addition to the terms above.
-    private static double AirMassJitter => MagicNumbers.Current.Server.Cells.AirMassJitter;
+    private static double AirMassTempMoveBiasMaxAngle => CellsTuning.AirMassTempMoveBiasMaxAngleDeg * Math.PI / 180.0;
 
     #endregion
 
     #region Spawn placement constants
 
-    // Spawn placement. A new front starts far from a random player, like a real system that approaches from a
-    // distance. It spawns mostly upwind, so it drifts back through the area of the player. The bearing scatters
-    // across a spread and is not pinned to the exact upwind line. The radius of the cell caps the distance, so
-    // the cell never lands close enough to the DespawnMargin threshold to vanish on its spawn tick (see
-    // IsTooFarFromAllPlayers). A bigger cell can therefore spawn a little farther out.
-    // The target distance from the anchor player.
-    private static double SpawnDistanceBlocks => MagicNumbers.Current.Server.Spawn.SpawnDistanceBlocks;
-    // The random spread (+/-) around the target.
-    private static double SpawnDistanceJitter => MagicNumbers.Current.Server.Spawn.SpawnDistanceJitter;
-    // The distance to stay inside the despawn threshold.
-    private static double SpawnDespawnSafetyMargin => MagicNumbers.Current.Server.Spawn.SpawnDespawnSafetyMargin;
     // The scatter (+/-) around the pure upwind bearing.
-    private static double SpawnAngleSpreadRad => MagicNumbers.Current.Server.Spawn.SpawnAngleSpreadDeg * Math.PI / 180.0;
-    // Never spawn this close to any online player.
-    private static double SpawnPlayerAvoidRadius => MagicNumbers.Current.Server.Spawn.SpawnPlayerAvoidRadius;
-    // The extra clearance past the avoid radius.
-    private static double SpawnPlayerAvoidPush => MagicNumbers.Current.Server.Spawn.SpawnPlayerAvoidPush;
+    private static double SpawnAngleSpreadRad => SpawnTuning.SpawnAngleSpreadDeg * Math.PI / 180.0;
 
     // Every mobile cell comes from the jetstream spawner below. TerrainThermal spawns nothing. It is a
     // temperature field that drives the sea breeze in WindField.WindAt.
@@ -202,30 +64,29 @@ public class WindFieldSimulation
     // The tick interval of the dedicated sim thread. It is the same as that of the old main-thread listener.
     private const int SimIntervalMs = 2000;
 
-    private readonly ICoreServerAPI sapi;
-    private readonly WindField field;
-    private readonly DynamicWindConfig config;
-    private readonly Random rand;
+    private readonly Random rand = new();
 
     private double lastGameHours;
     private bool initialized;
     private bool loadedPendingReanchor;
     private int dirty;
-    private bool Dirty { get => Volatile.Read(ref dirty) != 0; set => Volatile.Write(ref dirty, value ? 1 : 0); }
+    private void MarkDirty() => Volatile.Write(ref dirty, 1);
 
     /// <summary>Returns the dirty flag and clears it in one atomic step. Only the broadcast path calls it.
-    /// A send to one player or a save must not clear the flag. Otherwise other clients miss the change.</summary>
+    /// A send to one player or a save must not clear the flag. Otherwise other clients miss the change.
+    ///
+    /// Only a discrete change sets the flag. Such a change is a spawn, an expiry, an occlusion or a re-anchor after a
+    /// load. Slow continuous changes wait for the heartbeat broadcast, and clients extrapolate until then.</summary>
     public bool TakeDirty() => Interlocked.Exchange(ref dirty, 0) != 0;
 
     // An immutable snapshot of the X/Z positions of online players. The main thread refreshes it once per tick
     // (see CapturePlayerSnapshot), and the sim thread reads it without a lock. The swap of the array reference
     // is the only publication necessary, because nothing changes the array after it is built.
-    private volatile PlayerPos[] playerSnapshot = Array.Empty<PlayerPos>();
+    private volatile PlayerPos[] playerSnapshot = [];
 
-    private readonly struct PlayerPos
+    private readonly struct PlayerPos(double x, double z)
     {
-        public readonly double X, Z;
-        public PlayerPos(double x, double z) { X = x; Z = z; }
+        public readonly double X = x, Z = z;
     }
 
     // If nobody is online, nothing exists to spawn near or to despawn against. This happens, for example,
@@ -238,15 +99,6 @@ public class WindFieldSimulation
     // Stop sets this event, so the loop wakes at once and does not finish its sleep interval.
     private readonly ManualResetEventSlim stopSignal = new(false);
 
-    public WindFieldSimulation(ICoreServerAPI sapi, WindField field, DynamicWindConfig config)
-    {
-        this.sapi = sapi;
-        this.field = field;
-        this.config = config;
-        rand = new Random();
-        // The Calendar is not available yet during StartServerSide. The first tick initializes it.
-    }
-
     #region Thread lifecycle
 
     /// <summary>Main thread only. Refreshes the player position snapshot that the sim thread reads. Call it once
@@ -254,12 +106,12 @@ public class WindFieldSimulation
     public void CapturePlayerSnapshot()
     {
         var list = new List<PlayerPos>();
-        foreach (IServerPlayer plr in sapi.World.AllOnlinePlayers)
+        foreach (IPlayer plr in sapi.World.AllOnlinePlayers)
         {
             Entity e = plr.Entity;
             if (e != null) list.Add(new PlayerPos(e.Pos.X, e.Pos.Z));
         }
-        playerSnapshot = list.ToArray();
+        playerSnapshot = [.. list];
     }
 
     /// <summary>Starts the dedicated sim thread. Call it once, after the first <see cref="CapturePlayerSnapshot"/>
@@ -282,7 +134,7 @@ public class WindFieldSimulation
         simThread = null;
     }
 
-    // A tick that fails again and again logs its full exception once, then one line per this many failures.
+    // A tick that fails repeatedly logs its full exception once. It then logs one line per this many failures.
     private const int RepeatedFailureLogInterval = 150; // 150 x SimIntervalMs = 5 real minutes.
 
     private void SimLoop()
@@ -325,31 +177,27 @@ public class WindFieldSimulation
             // the clock of the first live tick. An anchor at that old time would make this tick advect and
             // disperse every cell by a huge dt. The cells would move thousands of blocks, the radii would grow
             // to the cap and the strengths would hit the clamp. That is the "completely different systems on
-            // reload" symptom. The code therefore re-anchors to the authoritative current time. The cells keep
-            // their saved positions as current positions, because nothing simulates while the world is unloaded.
-            // The drift integral has its own clock, so it needs the same fix. At the saved timestamp,
-            // CloudDriftAt would extrapolate across the whole offline gap. The precipitation texture would then
-            // jump thousands of blocks on the first frame after a load. Snapshot reads both values under the
-            // lock on the main thread, so the code writes them under the lock too.
-            lock (field.CellsLock)
-            {
-                field.AnchorHours = now;
-                field.CloudDriftHours = now;
-            }
+            // reload" symptom.
+            //
+            // The code therefore re-anchors to the authoritative current time. The cells keep their saved positions
+            // as current positions, because nothing simulates while the world is unloaded. The drift integral has its
+            // own clock, so it needs the same fix. At the saved timestamp, CloudDriftAt would extrapolate across the
+            // whole offline gap. The precipitation texture would then jump thousands of blocks on the first frame
+            // after a load. Snapshot reads both values under the lock on the main thread, so the code writes them
+            // under the lock too.
+            ReAnchor(now);
             lastGameHours = now;
             initialized = true;
             loadedPendingReanchor = false;
+            MarkDirty();
             return;
         }
         if (!initialized)
         {
             lastGameHours = now;
-            lock (field.CellsLock)
-            {
-                field.AnchorHours = now;
-                field.CloudDriftHours = now;
-            }
+            ReAnchor(now);
             initialized = true;
+            MarkDirty();
             return;
         }
 
@@ -361,16 +209,13 @@ public class WindFieldSimulation
         {
             // Pause the sim when nobody is online, as the world tick itself pauses. No advection, occlusion,
             // weather feedback, spawn or despawn happens. The anchor still moves, so the old gap does not
-            // accumulate. Without that, after a long idle time the next Advect would extrapolate every cell
-            // across the whole gap with its last velocity and move it there in one tick. That is the "teleport
-            // on reload" failure that loadedPendingReanchor prevents, here for an empty-server gap and not a
-            // save and load gap. The cells keep their frozen X/Z and only the anchor moves, so nothing seems
-            // to move until the sim continues.
-            lock (field.CellsLock)
-            {
-                field.AnchorHours = now;
-                field.CloudDriftHours = now; // The same reason as the reload re-anchor above.
-            }
+            // accumulate. Without that, the next Advect after a long idle time would use the last velocity of every
+            // cell across the whole gap. Each cell would move that far in one tick.
+            //
+            // That is the "teleport on reload" failure that loadedPendingReanchor prevents, here for an empty-server
+            // gap and not a save and load gap. The cells keep their frozen X/Z and only the anchor moves, so nothing
+            // seems to move until the sim continues.
+            ReAnchor(now);
             return;
         }
 
@@ -424,12 +269,6 @@ public class WindFieldSimulation
 
     private bool seasonalBiasFailureLogged;
 
-    // Cloud texture drift, in blocks per game hour per unit of wind magnitude. This is the speed at which the
-    // vanilla precipitation noise moves across the world. It matches the scale of AdvectionSpeed, because the
-    // cells and the cloud field must travel together. The rain band of a storm must not lag its own low by 30x.
-    // It is a separate constant, so a change to it does not move the pressure systems.
-    private static double CloudDriftSpeed => MagicNumbers.Current.Server.Cells.CloudDriftSpeed;
-
     /// <summary>
     /// Integrates the cloud texture drift for one tick. It samples the global base flow at a reference position,
     /// not the local wind. The offset applies uniformly to every precipitation noise lookup. A value that
@@ -449,7 +288,7 @@ public class WindFieldSimulation
         double refZ = sapi.WorldManager.MapSizeZ * 0.5;
         double meander = field.MeanderAmplitude * WindField.Meander(refX, refZ, now, field.MeanderFrequency);
         double angle = meander + field.SeasonalBiasMaxAngle * field.SeasonalBiasZ;
-        double speed = field.BaseStrength * CloudDriftSpeed;
+        double speed = field.BaseStrength * CellsTuning.CloudDriftSpeed;
 
         // Snapshot reads the drift fields under the lock, so it never sees a half-updated set.
         lock (field.CellsLock)
@@ -460,7 +299,6 @@ public class WindFieldSimulation
             field.CloudDriftZ += field.CloudDriftVelZ * dGameHours;
             field.CloudDriftHours = now;
         }
-        Dirty = true;
     }
 
     #endregion
@@ -475,67 +313,84 @@ public class WindFieldSimulation
     /// </summary>
     private void Advect(double now, double dGameHours)
     {
+        PressureCell[] cells;
+        double elapsed; // The extrapolation time of the position (about dGameHours).
         lock (field.CellsLock)
         {
-            int n = field.Cells.Count;
-            if (n == 0) return;
+            cells = [.. field.Cells];
+            elapsed = now - field.AnchorHours;
+        }
+        int n = cells.Length;
+        if (n == 0) return;
 
-            bool advectWithWind = config.AdvectWithWind;
-            double elapsed = now - field.AnchorHours; // The extrapolation time of the position (about dGameHours).
+        bool advectWithWind = config.AdvectWithWind;
+        var newX = new double[n];
+        var newZ = new double[n];
+        var newVx = new double[n];
+        var newVz = new double[n];
+        var speed = new double[n];
 
-            var newX = new double[n];
-            var newZ = new double[n];
-            var newVX = new double[n];
-            var newVZ = new double[n];
-            var speed = new double[n];
+        // Pass 1 samples the background flow at the current effective position of each cell. This pass runs without
+        // the lock, because WindAt samples terrain and climate, and those lookups are slow. Only the sim thread
+        // changes the cell list, so the index i stays valid.
+        for (int i = 0; i < n; i++)
+        {
+            PressureCell c = cells[i];
+            double ex = c.XAt(elapsed);
+            double ez = c.ZAt(elapsed);
+            newX[i] = ex;
+            newZ[i] = ez;
 
-            // Pass 1: sample the background flow at the current effective position of each cell.
-            for (int i = 0; i < n; i++)
+            // The code always samples the background wind. Both advection and the Bernoulli coupling below
+            // use it.
+            Vec2d w = field.WindAt(ex, ez, now, i); // Background only, without this cell.
+            speed[i] = w.Length();
+            if (advectWithWind)
             {
-                PressureCell c = field.Cells[i];
-                double ex = c.XAt(elapsed);
-                double ez = c.ZAt(elapsed);
-                newX[i] = ex;
-                newZ[i] = ez;
-
-                // The code always samples the background wind. Both advection and the Bernoulli coupling below
-                // use it.
-                Vec2d w = field.WindAt(ex, ez, now, i); // Background only, without this cell.
-                speed[i] = w.Length();
-                if (advectWithWind)
-                {
-                    // Ease toward the local wind and do not jump to it (see VelocityEaseRatePerHour). The
-                    // AirMassTemp of this cell also rotates the target bearing toward the pole (warm) or the
-                    // equator (cold). See AirMassBiasedAngle.
-                    double baseAngle = Math.Atan2(w.Y, w.X);
-                    double biasedAngle = AirMassBiasedAngle(baseAngle, ez, c.AirMassTemp);
-                    double mag = speed[i] * AdvectionSpeed; // speed[i] == w.Length(), sampled just above.
-                    double targetVX = Math.Cos(biasedAngle) * mag;
-                    double targetVZ = Math.Sin(biasedAngle) * mag;
-                    double ease = 1.0 - Math.Exp(-VelocityEaseRatePerHour * dGameHours);
-                    newVX[i] = c.VelX + (targetVX - c.VelX) * ease;
-                    newVZ[i] = c.VelZ + (targetVZ - c.VelZ) * ease;
-                }
-                else { newVX[i] = c.VelX; newVZ[i] = c.VelZ; }
+                // Ease toward the local wind and do not jump to it (see VelocityEaseRatePerHour). The
+                // AirMassTemp of this cell also rotates the target bearing toward the pole (warm) or the
+                // equator (cold). See AirMassBiasedAngle.
+                double baseAngle = Math.Atan2(w.Y, w.X);
+                double biasedAngle = AirMassBiasedAngle(baseAngle, ez, c.AirMassTemp);
+                double mag = speed[i] * CellsTuning.AdvectionSpeed; // speed[i] == w.Length(), sampled just above.
+                double targetVx = Math.Cos(biasedAngle) * mag;
+                double targetVz = Math.Sin(biasedAngle) * mag;
+                double ease = 1.0 - Math.Exp(-CellsTuning.VelocityEaseRatePerHour * dGameHours);
+                newVx[i] = c.VelX + (targetVx - c.VelX) * ease;
+                newVz[i] = c.VelZ + (targetVz - c.VelZ) * ease;
             }
+            else { newVx[i] = c.VelX; newVz[i] = c.VelZ; }
+        }
 
-            // Pass 2: write the positions and velocities, and change the strength and the radius.
+        // Pass 2 writes the positions and velocities, and changes the strength and the radius.
+        lock (field.CellsLock)
+        {
             for (int i = 0; i < n; i++)
             {
-                PressureCell c = field.Cells[i];
-                c.X = newX[i] + newVX[i] * dGameHours;
-                c.Z = newZ[i] + newVZ[i] * dGameHours;
-                c.VelX = newVX[i];
-                c.VelZ = newVZ[i];
+                PressureCell c = cells[i];
+                c.X = newX[i] + newVx[i] * dGameHours;
+                c.Z = newZ[i] + newVz[i] * dGameHours;
+                c.VelX = newVx[i];
+                c.VelZ = newVz[i];
 
                 ApplyDispersal(c, dGameHours);
                 ApplyBernoulli(c, speed[i], dGameHours);
                 GrowStormLikelihood(c, dGameHours);
-                EaseOrientation(c, newVX[i], newVZ[i], dGameHours);
+                EaseOrientation(c, newVx[i], newVz[i], dGameHours);
             }
 
             field.AnchorHours = now;
-            Dirty = true;
+        }
+    }
+
+    /// <summary>Moves the cell anchor and the cloud drift anchor to <paramref name="now"/>. The cells and the drift
+    /// then do not move for the time that the simulation did not run.</summary>
+    private void ReAnchor(double now)
+    {
+        lock (field.CellsLock)
+        {
+            field.AnchorHours = now;
+            field.CloudDriftHours = now;
         }
     }
 
@@ -544,14 +399,14 @@ public class WindFieldSimulation
     {
         if (dGameHours <= 0) return;
 
-        c.Radius += (float)(DispersalSpreadPerHour * dGameHours);
-        if (c.Radius > MaxRadius) c.Radius = (float)MaxRadius;
+        c.Radius += (float)(CellsTuning.DispersalSpreadPerHour * dGameHours);
+        if (c.Radius > CellsTuning.MaxRadius) c.Radius = (float)CellsTuning.MaxRadius;
 
         float minor = c.RadiusMinor > 1e-3f ? c.RadiusMinor : c.Radius;
-        minor += (float)(DispersalSpreadPerHour * MinorDispersalFactor * dGameHours);
+        minor += (float)(CellsTuning.DispersalSpreadPerHour * CellsTuning.MinorDispersalFactor * dGameHours);
         c.RadiusMinor = Math.Min(minor, c.Radius); // The minor axis never becomes larger than the major axis.
 
-        c.Strength *= (float)Math.Exp(-DispersalDecayPerHour * dGameHours);
+        c.Strength *= (float)Math.Exp(-CellsTuning.DispersalDecayPerHour * dGameHours);
     }
 
     /// <summary>Flow faster than nominal lowers the pressure (toward low, +). Stagnant air raises it.</summary>
@@ -559,15 +414,16 @@ public class WindFieldSimulation
     {
         if (dGameHours <= 0) return;
 
-        c.Strength += (float)(BernoulliPerHour * (speed - 1.0) * dGameHours);
-        if (c.Strength > MaxStrength) c.Strength = (float)MaxStrength;
-        else if (c.Strength < -MaxStrength) c.Strength = -(float)MaxStrength;
+        c.Strength += (float)(CellsTuning.BernoulliPerHour * (speed - 1.0) * dGameHours);
+        if (c.Strength > CellsTuning.MaxStrength) c.Strength = (float)CellsTuning.MaxStrength;
+        else if (c.Strength < -CellsTuning.MaxStrength) c.Strength = -(float)CellsTuning.MaxStrength;
     }
 
     private static void GrowStormLikelihood(PressureCell c, double dGameHours)
     {
         if (dGameHours <= 0) return;
-        c.StormLikelihood = Math.Min(1f, c.StormLikelihood + (float)(StormLikelihoodGrowthPerHour * dGameHours));
+        c.StormLikelihood = Math.Min(1f, c.StormLikelihood + (float)(CellsTuning.StormLikelihoodGrowthPerHour
+            * dGameHours));
     }
 
     /// <summary>Rotates <paramref name="baseAngle"/> toward the pole (warm) or the equator (cold), scaled by
@@ -586,10 +442,10 @@ public class WindFieldSimulation
     {
         if (dGameHours <= 0) return;
         double ownSpeed = Math.Sqrt(velX * velX + velZ * velZ);
-        if (ownSpeed <= MinSpeedForOrientation) return;
+        if (ownSpeed <= CellsTuning.MinSpeedForOrientation) return;
 
         double target = OrientationFromVelocity(velX, velZ);
-        double t = 1.0 - Math.Exp(-OrientationEaseRate * dGameHours);
+        double t = 1.0 - Math.Exp(-CellsTuning.OrientationEaseRate * dGameHours);
         c.Orientation = (float)AngleMath.AngleLerp(c.Orientation, target, t);
     }
 
@@ -603,7 +459,8 @@ public class WindFieldSimulation
     /// almost unchanged. A very different air mass slows it. With no cell on that side, the base rate
     /// applies.</summary>
     private double ReachGrowthMult(PressureCell c, int targetIndex) => targetIndex >= 0
-        ? 1.0 / (1.0 + DeltaTSlowdownScale * Math.Abs(c.AirMassTemp - field.Cells[targetIndex].AirMassTemp))
+        ? 1.0 / (1.0 + FrontsTuning.DeltaTSlowdownScale * Math.Abs(c.AirMassTemp
+            - field.Cells[targetIndex].AirMassTemp))
         : 1.0;
 
     /// <summary>
@@ -632,34 +489,38 @@ public class WindFieldSimulation
                 if (!c.IsLow) continue; // Highs do not occlude.
 
                 double poleSign = field.PolewardZSign(c.Z);
-                int coldTarget = FindNearestCellOnSide(i, 0.0, -poleSign, OcclusionNeighbourMinStrength);
-                int warmTarget = FindNearestCellOnSide(i, 0.0, poleSign, OcclusionNeighbourMinStrength);
+                int coldTarget = FindNearestCellOnSide(i, 0.0, -poleSign, FrontsTuning.OcclusionNeighborMinStrength);
+                int warmTarget = FindNearestCellOnSide(i, 0.0, poleSign, FrontsTuning.OcclusionNeighborMinStrength);
 
                 double coldMult = ReachGrowthMult(c, coldTarget);
                 double warmMult = ReachGrowthMult(c, warmTarget);
 
-                c.ColdFrontReach = (float)Math.Min(MaxFrontReach, c.ColdFrontReach + ColdReachGrowthPerHour * coldMult * dGameHours);
-                c.WarmFrontReach = (float)Math.Min(MaxFrontReach, c.WarmFrontReach + WarmReachGrowthPerHour * warmMult * dGameHours);
+                c.ColdFrontReach = (float)Math.Min(FrontsTuning.MaxFrontReach,
+                    c.ColdFrontReach + FrontsTuning.ColdReachGrowthPerHour * coldMult * dGameHours);
+                c.WarmFrontReach = (float)Math.Min(FrontsTuning.MaxFrontReach,
+                    c.WarmFrontReach + FrontsTuning.WarmReachGrowthPerHour * warmMult * dGameHours);
 
                 if (c.OccludedUntilTotalHours > 0) continue; // One-shot latch. The cell occluded already.
-                if (coldTarget < 0 || c.ColdFrontReach < OcclusionCatchMinReach) continue;
+                if (coldTarget < 0 || c.ColdFrontReach < FrontsTuning.OcclusionCatchMinReach) continue;
 
                 PressureCell target = field.Cells[coldTarget];
                 double dx = target.X - c.X, dz = target.Z - c.Z;
                 double dist = Math.Sqrt(dx * dx + dz * dz);
-                double catchDist = OcclusionCatchRadiusFactor * c.ColdFrontReach * c.Radius + OcclusionCatchTargetRadiusFactor * target.Radius;
+                double catchDist = FrontsTuning.OcclusionCatchRadiusFactor * c.ColdFrontReach * c.Radius
+                    + FrontsTuning.OcclusionCatchTargetRadiusFactor * target.Radius;
                 if (dist > catchDist) continue; // Not caught yet.
 
                 c.OcclusionKind = c.AirMassTemp <= target.AirMassTemp
                     ? PressureCell.OcclusionKindCold
                     : PressureCell.OcclusionKindWarm;
-                c.StormLikelihood = OcclusionAftermathStormLikelihood; // The storm weakens after occlusion.
-                c.OccludedUntilTotalHours = now + OccludedVisualHours;
+                // The storm weakens after occlusion.
+                c.StormLikelihood = FrontsTuning.OcclusionAftermathStormLikelihood;
+                c.OccludedUntilTotalHours = now + FrontsTuning.OccludedVisualHours;
 
                 double remaining = c.DiesTotalHours - now;
-                if (remaining > 0) c.DiesTotalHours = now + remaining * OcclusionDeathSpeedup;
+                if (remaining > 0) c.DiesTotalHours = now + remaining * FrontsTuning.OcclusionDeathSpeedup;
 
-                Dirty = true;
+                MarkDirty();
             }
         }
     }
@@ -668,8 +529,8 @@ public class WindFieldSimulation
     /// (<paramref name="dirX"/>, <paramref name="dirZ"/>) side of cell <paramref name="selfIndex"/>. A low uses
     /// it to pick the reference for the reach growth of its cold and warm fronts. It also uses it to pick the
     /// occlusion catch target of its cold front. The method reads positions directly from <c>field.Cells</c>.
-    /// This is valid because only <see cref="ApplyOcclusion"/> calls it, after <see cref="Advect"/> has made
-    /// the stored X/Z of every cell current.</summary>
+    /// This is valid because only <see cref="ApplyOcclusion"/> calls it, after <see cref="Advect"/> made the stored
+    /// X/Z of every cell current.</summary>
     private int FindNearestCellOnSide(int selfIndex, double dirX, double dirZ, float minStrength)
     {
         PressureCell self = field.Cells[selfIndex];
@@ -696,9 +557,10 @@ public class WindFieldSimulation
     /// Lets the weather map feed back onto pressure. The method samples cloud cover and precipitation at each
     /// cell and pushes its strength. Clear skies push toward high (- strength), clouds toward low (+) and storms
     /// strongly toward low. The weather of a cell therefore reinforces the cell. Lows that storm deepen, and
-    /// highs that stay clear strengthen. The strength clamp, the dispersal decay and the finite cell lifetime
-    /// limit the effect. The method reads the live climate, which already includes the pressure to weather
-    /// coupling. This closes the loop.
+    /// highs that stay clear strengthen.
+    ///
+    /// The strength clamp, the dispersal decay and the finite cell lifetime limit the effect. The method reads the
+    /// live climate, which already includes the pressure to weather coupling. This closes the loop.
     /// </summary>
     private void ApplyWeatherFeedback(double now, double dGameHours)
     {
@@ -713,7 +575,7 @@ public class WindFieldSimulation
         {
             int n = field.Cells.Count;
             if (n == 0) return;
-            cells = field.Cells.ToArray();
+            cells = [.. field.Cells];
             xs = new int[n];
             zs = new int[n];
             double elapsed = now - field.AnchorHours;
@@ -739,7 +601,7 @@ public class WindFieldSimulation
             double precip = GameMath.Clamp(cc.Rainfall, 0f, 1f);
             // Clear (cloud below the threshold) gives a negative push, toward high. Cloudy gives a positive push,
             // toward low. Storms add a strong extra push toward low, so they deepen the low that produces them.
-            forcing[i] = (cloud - ClearCloudThreshold) + StormForcingGain * precip;
+            forcing[i] = (cloud - CellsTuning.ClearCloudThreshold) + CellsTuning.StormForcingGain * precip;
             sampled[i] = true;
         }
 
@@ -750,11 +612,10 @@ public class WindFieldSimulation
             {
                 if (!sampled[i]) continue;
                 PressureCell c = cells[i];
-                c.Strength += (float)(WeatherPressureCoupling * forcing[i] * dGameHours);
-                if (c.Strength > MaxStrength) c.Strength = (float)MaxStrength;
-                else if (c.Strength < -MaxStrength) c.Strength = -(float)MaxStrength;
+                c.Strength += (float)(CellsTuning.WeatherPressureCoupling * forcing[i] * dGameHours);
+                if (c.Strength > CellsTuning.MaxStrength) c.Strength = (float)CellsTuning.MaxStrength;
+                else if (c.Strength < -CellsTuning.MaxStrength) c.Strength = -(float)CellsTuning.MaxStrength;
             }
-            Dirty = true;
         }
     }
 
@@ -770,23 +631,24 @@ public class WindFieldSimulation
             for (int i = field.Cells.Count - 1; i >= 0; i--)
             {
                 PressureCell c = field.Cells[i];
-                if (now >= c.DiesTotalHours || Math.Abs(c.Strength) < MinStrength
+                if (now >= c.DiesTotalHours || Math.Abs(c.Strength) < CellsTuning.MinStrength
                     || (hasPlayers && IsTooFarFromAllPlayers(c)))
                 {
                     field.Cells.RemoveAt(i);
-                    Dirty = true;
+                    MarkDirty();
                 }
             }
         }
     }
 
     /// <summary>
-    /// Returns true if the nearest online player is farther from the center of the cell than
-    /// <see cref="DespawnMargin"/> plus the effective radius of the cell toward that player. Nobody will see or
-    /// feel a system that has drifted this far away, so it despawns and does not simulate forever. Because of
-    /// the radius term, the edge of a large cell, not only its center, must pass the margin before it
-    /// despawns. Only <see cref="Expire"/> calls it, after a <see cref="HasPlayers"/> guard, so an empty player
-    /// list never reaches here. It reads the lock-free <see cref="playerSnapshot"/> and not
+    /// Returns true if the nearest online player is too far from the center of the cell. The limit is
+    /// <c>DespawnMargin</c> plus the effective radius of the cell toward that player. Nobody will see or feel
+    /// a system that drifts this far away, so it despawns and does not simulate forever. Because of the radius term,
+    /// the edge of a large cell, not only its center, must pass the margin before it despawns.
+    ///
+    /// Only <see cref="Expire"/> calls it, after a <see cref="HasPlayers"/> guard, so an empty player list never
+    /// reaches here. It reads the lock-free <see cref="playerSnapshot"/> and not
     /// <see cref="IWorldAccessor.AllOnlinePlayers"/>. This method runs on the dedicated sim thread, and that
     /// collection can change while players join or leave on the main thread.
     /// </summary>
@@ -797,7 +659,7 @@ public class WindFieldSimulation
             double dx = p.X - c.X;
             double dz = p.Z - c.Z;
             double distSq = dx * dx + dz * dz;
-            double threshold = DespawnMargin + EllipseGeometry.RadiusToward(c, dx, dz);
+            double threshold = SpawnTuning.DespawnMargin + EllipseGeometry.RadiusToward(c, dx, dz);
             if (distSq <= threshold * threshold) return false;
         }
         return true;
@@ -825,10 +687,6 @@ public class WindFieldSimulation
 
     #region Spawning
 
-    // Cap the spawns per tick, so a huge calendar jump (for example, sleep through several days) cannot fill
-    // the world in one tick. Evolution can still speed up with world time.
-    private static int MaxSpawnPerTick => MagicNumbers.Current.Server.Spawn.MaxSpawnPerTick;
-
     private void MaybeSpawn(double now, double dGameHours)
     {
         if (dGameHours <= 0 || !HasPlayers) return; // Nobody to spawn near, so nothing else happens this tick.
@@ -836,17 +694,17 @@ public class WindFieldSimulation
         // The expected count scales with elapsed game time, so pressure systems evolve on the world clock.
         // They speed up while a player sleeps, because the calendar then gives a larger dGameHours per tick.
         double hoursPerDay = sapi.World.Calendar.HoursPerDay;
-        SpawnExpected(now, LowSpawnRatePerDay / hoursPerDay * dGameHours, isLow: true);
-        SpawnExpected(now, HighSpawnRatePerDay / hoursPerDay * dGameHours, isLow: false);
+        SpawnExpected(now, SpawnTuning.LowSpawnRatePerDay / hoursPerDay * dGameHours, isLow: true);
+        SpawnExpected(now, SpawnTuning.HighSpawnRatePerDay / hoursPerDay * dGameHours, isLow: false);
     }
 
-    /// <summary>Spawns about <paramref name="expected"/> cells: the whole part plus a chance for the
+    /// <summary>Spawns about <paramref name="expected"/> cells. The count is the whole part plus a chance for the
     /// fraction.</summary>
     private void SpawnExpected(double now, double expected, bool isLow)
     {
         if (expected <= 0) return;
         int n = (int)expected;
-        if (n > MaxSpawnPerTick) n = MaxSpawnPerTick;
+        if (n > SpawnTuning.MaxSpawnPerTick) n = SpawnTuning.MaxSpawnPerTick;
         for (int i = 0; i < n; i++) Spawn(now, isLow);
         if (rand.NextDouble() < expected - Math.Floor(expected)) Spawn(now, isLow);
     }
@@ -860,18 +718,20 @@ public class WindFieldSimulation
 
             // Synoptic systems span the whole [CellRadiusMin, CellRadiusMax] size range.
             float radius = GameMath.Clamp(
-                (float)(CellRadiusMin + rand.NextDouble() * (CellRadiusMax - CellRadiusMin)),
-                CellRadiusMin, CellRadiusMax);
+                (float)(CellsTuning.CellRadiusMin + rand.NextDouble() * (CellsTuning.CellRadiusMax
+                    - CellsTuning.CellRadiusMin)),
+                CellsTuning.CellRadiusMin, CellsTuning.CellRadiusMax);
 
             // The mean jetstream bearing, tilted N/S by the season. Systems spawn upwind of this bearing, with a
             // scatter (+/-), so they drift back down the jet through the area of the player. Otherwise the tilted
-            // stream would carry them north or south. The old due-west lean made seasonally tilted systems sail
-            // past the player. The spawn also pre-biases the bearing by the estimated AirMassTemp lean of this
-            // cell (see AirMassBiasedAngle). A warm or cold cell drifts consistently to one side once its lean
-            // eases in during Advect, and a pure upwind aim on the flat jet would not account for that. The
-            // estimate is coarse, because it samples at the anchor and not at the real spawn position below. It
-            // is sufficient to correct the systematic lean. The code still computes the real AirMassTemp of the
-            // cell at its true spawn position.
+            // stream would carry them north or south. A due-west lean would make seasonally tilted systems sail past
+            // the player. The spawn also pre-biases the bearing by the estimated AirMassTemp lean of this cell (see
+            // AirMassBiasedAngle).
+            //
+            // A warm or cold cell drifts to one side after its lean eases in during Advect. A pure upwind aim on the
+            // flat jet would not include that drift. The estimate is coarse, because it samples at the anchor and not
+            // at the real spawn position below. It is sufficient to correct the systematic lean. The code still
+            // computes the real AirMassTemp of the cell at its true spawn position.
             double jetAng = field.SeasonalBiasMaxAngle * field.SeasonalBiasZ;
             float estimatedAirMassTemp = ComputeAirMassTemp(cx, cz);
             double travelAngle = AirMassBiasedAngle(jetAng, cz, estimatedAirMassTemp);
@@ -879,22 +739,23 @@ public class WindFieldSimulation
             double fx = Math.Cos(travelAngle), fz = Math.Sin(travelAngle);
 
             // The advection speed in blocks per hour along the bearing, scaled by the base strength.
-            double advect = RandomIn(SpawnAdvectSpeedMin, SpawnAdvectSpeedMax)
-                * Math.Max(SpawnAdvectMinBaseStrength, field.BaseStrength);
+            double advect = RandomIn(SpawnTuning.SpawnAdvectSpeedMin, SpawnTuning.SpawnAdvectSpeedMax)
+                * Math.Max(SpawnTuning.SpawnAdvectMinBaseStrength, field.BaseStrength);
             double velX = fx * advect;
             double velZ = fz * advect;
 
             // Lifetime. Lows live shorter and are sharper than highs.
             double durationHours = isLow
-                ? RandomIn(LowLifetimeHoursMin, LowLifetimeHoursMax)
-                : RandomIn(HighLifetimeHoursMin, HighLifetimeHoursMax);
+                ? RandomIn(SpawnTuning.LowLifetimeHoursMin, SpawnTuning.LowLifetimeHoursMax)
+                : RandomIn(SpawnTuning.HighLifetimeHoursMin, SpawnTuning.HighLifetimeHoursMax);
 
             double upwindAngle = travelAngle + Math.PI; // Opposite to the expected downwind bearing.
             double bearing = upwindAngle + (rand.NextDouble() - 0.5) * 2.0 * SpawnAngleSpreadRad;
             double dirX = Math.Cos(bearing), dirZ = Math.Sin(bearing);
 
-            double dist = SpawnDistanceBlocks + (rand.NextDouble() - 0.5) * 2.0 * SpawnDistanceJitter;
-            double maxSafeDist = DespawnMargin + radius - SpawnDespawnSafetyMargin;
+            double dist = SpawnTuning.SpawnDistanceBlocks + (rand.NextDouble()
+                - 0.5) * 2.0 * SpawnTuning.SpawnDistanceJitter;
+            double maxSafeDist = SpawnTuning.DespawnMargin + radius - SpawnTuning.SpawnDespawnSafetyMargin;
             if (dist > maxSafeDist) dist = maxSafeDist;
 
             double startX = cx + dirX * dist;
@@ -904,53 +765,47 @@ public class WindFieldSimulation
             // above can still land near another player. The code then pushes the position farther upwind and
             // does not discard the attempt.
             double nearestPlayerDist = NearestOnlinePlayerDistance(startX, startZ);
-            if (nearestPlayerDist < SpawnPlayerAvoidRadius)
+            if (nearestPlayerDist < SpawnTuning.SpawnPlayerAvoidRadius)
             {
-                double extra = SpawnPlayerAvoidRadius - nearestPlayerDist + SpawnPlayerAvoidPush;
+                double extra = SpawnTuning.SpawnPlayerAvoidRadius - nearestPlayerDist
+                    + SpawnTuning.SpawnPlayerAvoidPush;
                 startX += dirX * extra;
                 startZ += dirZ * extra;
             }
 
-            float magnitude = (float)RandomIn(SpawnStrengthMin, SpawnStrengthMax);
+            float magnitude = (float)RandomIn(SpawnTuning.SpawnStrengthMin, SpawnTuning.SpawnStrengthMax);
             float strength = isLow ? magnitude : -magnitude;
 
-            double minorRatio = RandomIn(SpawnMinorRatioMin, SpawnMinorRatioMax);
+            double minorRatio = RandomIn(SpawnTuning.SpawnMinorRatioMin, SpawnTuning.SpawnMinorRatioMax);
 
-            field.Cells.Add(BuildCell(startX, startZ, strength, radius, velX, velZ, now, durationHours,
-                (float)minorRatio, (float)rand.NextDouble(), ComputeAirMassTemp(startX, startZ)));
+            field.Cells.Add(new PressureCell
+            {
+                X = startX,
+                Z = startZ,
+                Strength = strength,
+                Radius = radius,
+                VelX = velX,
+                VelZ = velZ,
+                BornTotalHours = now,
+                DiesTotalHours = now + durationHours,
+                RadiusMinor = radius * (float)minorRatio,
+                Orientation = OrientationFromVelocity(velX, velZ),
+                StormLikelihood = (float)rand.NextDouble(),
+                AirMassTemp = ComputeAirMassTemp(startX, startZ),
+            });
             // Re-anchor, so the stored X/Z of the new cell are valid at the shared anchor.
             field.AnchorHours = now;
-            Dirty = true;
+            MarkDirty();
         }
     }
 
     /// <summary>Returns a uniform random value in [<paramref name="min"/>, <paramref name="max"/>).</summary>
     private double RandomIn(double min, double max) => min + rand.NextDouble() * (max - min);
 
-    /// <summary>Builds the common fields of a new cell.</summary>
-    private static PressureCell BuildCell(double x, double z, float strength, float radius,
-        double velX, double velZ, double now, double durationHours,
-        float minorRatio, float stormLikelihood, float airMassTemp) => new()
-    {
-        X = x,
-        Z = z,
-        Strength = strength,
-        Radius = radius,
-        VelX = velX,
-        VelZ = velZ,
-        BornTotalHours = now,
-        DiesTotalHours = now + durationHours,
-        RadiusMinor = radius * minorRatio,
-        Orientation = OrientationFromVelocity(velX, velZ),
-        StormLikelihood = stormLikelihood,
-        AirMassTemp = airMassTemp
-    };
-
     /// <summary>Returns the world-space orientation angle in radians of the major (cross-stream) axis of a
     /// cell, from its velocity bearing (see <see cref="PressureCell.Orientation"/>).</summary>
     private static float OrientationFromVelocity(double velX, double velZ)
         => (float)(Math.Atan2(velZ, velX) + Math.PI / 2.0);
-
 
     /// <summary>
     /// Returns the intrinsic air mass character in [-1, 1] of a new cell (see
@@ -980,8 +835,9 @@ public class WindFieldSimulation
             sapi.Logger.Debug("[dynamicwind] Season unavailable for air-mass temperature, using neutral: {0}", e.Message);
         }
 
-        double jitter = (rand.NextDouble() * 2.0 - 1.0) * AirMassJitter;
-        double t = -AirMassLatitudeWeight * poleward + AirMassSeasonWeight * seasonWarmth + jitter;
+        double jitter = (rand.NextDouble() * 2.0 - 1.0) * CellsTuning.AirMassJitter;
+        double t = -CellsTuning.AirMassLatitudeWeight * poleward + CellsTuning.AirMassSeasonWeight * seasonWarmth
+            + jitter;
         return (float)(t < -1.0 ? -1.0 : (t > 1.0 ? 1.0 : t));
     }
 

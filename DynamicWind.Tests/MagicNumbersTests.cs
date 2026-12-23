@@ -1,7 +1,8 @@
-// Unit tests for MagicNumbers: defaults, range and cross-field validation, protobuf sync and JSON parsing.
+// Unit tests for MagicNumbers. They cover defaults, range and cross-field validation, protobuf sync and JSON parsing.
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -22,7 +23,7 @@ public class MagicNumbersTests
             {
                 yield return (path + "." + p.Name, p, owner);
             }
-            else if (t.IsClass && !t.IsArray && t != typeof(string))
+            else if (t is { IsClass: true, IsArray: false } && t != typeof(string))
             {
                 foreach (var n in Numbers(p.GetValue(owner)!, path + "." + p.Name)) yield return n;
             }
@@ -45,8 +46,8 @@ public class MagicNumbersTests
         {
             var range = prop.GetCustomAttribute<MagicRangeAttribute>();
             Assert.True(range != null, path + " has no MagicRange.");
-            double v = Convert.ToDouble(prop.GetValue(owner));
-            Assert.True(range!.Contains(v), path + " default is outside its range.");
+            double v = Convert.ToDouble(prop.GetValue(owner), CultureInfo.InvariantCulture);
+            Assert.True(range.Contains(v), path + " default is outside its range.");
         }
     }
 
@@ -72,18 +73,37 @@ public class MagicNumbersTests
     {
         var m = new MagicNumbers();
         m.Shared.WindField.GradSampleDist = double.NaN;
-        m.Validate(new List<string>());
+        m.Validate([]);
         Assert.Equal(48.0, m.Shared.WindField.GradSampleDist);
     }
 
     [Fact]
     public void NullGroupRevertsToDefaultGroup()
     {
-        var m = new MagicNumbers();
-        m.Server.Spawn = null!;
-        m.Validate(new List<string>());
+        var m = new MagicNumbers
+        {
+            Server =
+            {
+                Spawn = null!
+            }
+        };
+        m.Validate([]);
         Assert.NotNull(m.Server.Spawn);
         Assert.Equal(40000.0, m.Server.Spawn.SpawnDistanceBlocks);
+    }
+
+    [Fact]
+    public void MinStrengthAboveTheSpawnStrengthLeavesAValidSet()
+    {
+        var m = new MagicNumbers();
+        m.Server.Cells.MinStrength = 0.5; // Above the default SpawnStrengthMin of 0.4.
+
+        m.Validate([]);
+
+        Assert.Equal(0.04, m.Server.Cells.MinStrength);
+        var second = new List<string>();
+        m.Validate(second);
+        Assert.Empty(second);
     }
 
     [Fact]
@@ -103,9 +123,9 @@ public class MagicNumbersTests
     public void MismatchedWaterArraysRevertTogether()
     {
         var m = new MagicNumbers();
-        m.Shared.Humidity.WaterProximityRadii = new[] { 10.0, 20.0 };
-        m.Shared.Humidity.WaterProximityWeights = new[] { 1.0 };
-        m.Validate(new List<string>());
+        m.Shared.Humidity.WaterProximityRadii = [10.0, 20.0];
+        m.Shared.Humidity.WaterProximityWeights = [1.0];
+        m.Validate([]);
         Assert.Equal(new[] { 32.0, 96.0, 200.0 }, m.Shared.Humidity.WaterProximityRadii);
         Assert.Equal(new[] { 1.0, 0.6, 0.3 }, m.Shared.Humidity.WaterProximityWeights);
     }
@@ -114,19 +134,30 @@ public class MagicNumbersTests
     public void DescendingWaterRadiiRevert()
     {
         var m = new MagicNumbers();
-        m.Shared.Humidity.WaterProximityRadii = new[] { 96.0, 32.0, 200.0 };
-        m.Validate(new List<string>());
+        m.Shared.Humidity.WaterProximityRadii = [96.0, 32.0, 200.0];
+        m.Validate([]);
         Assert.Equal(new[] { 32.0, 96.0, 200.0 }, m.Shared.Humidity.WaterProximityRadii);
     }
 
     [Fact]
     public void SharedSectionProtobufRoundTripReplacesArrays()
     {
-        var sent = new MagicNumbers.SharedSection();
-        sent.Jetstream.BaseStrength = 1.25;
-        sent.Humidity.WaterProximityRadii = new[] { 50.0, 150.0 };
-        sent.Humidity.WaterProximityWeights = new[] { 0.9, 0.4 };
-        sent.Sailboat.CrosswindEfficiency = -0.25f;
+        var sent = new MagicNumbers.SharedSection
+        {
+            Jetstream =
+            {
+                BaseStrength = 1.25
+            },
+            Humidity =
+            {
+                WaterProximityRadii = [50.0, 150.0],
+                WaterProximityWeights = [0.9, 0.4]
+            },
+            Sailboat =
+            {
+                CrosswindEfficiency = -0.25f
+            }
+        };
 
         using var ms = new MemoryStream();
         Serializer.Serialize(ms, sent);
@@ -193,6 +224,6 @@ public class MagicNumbersTests
     public void WrongValueTypeThrows()
     {
         string text = "{ \"Shared\": { \"Jetstream\": { \"BaseStrength\": \"strong\" } } }";
-        Assert.ThrowsAny<Exception>(() => MagicNumbersJson.Parse(text, new List<string>()));
+        Assert.ThrowsAny<Exception>(() => MagicNumbersJson.Parse(text, []));
     }
 }

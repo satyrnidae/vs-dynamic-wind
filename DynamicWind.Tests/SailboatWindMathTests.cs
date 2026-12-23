@@ -1,6 +1,7 @@
 // Unit tests for the sail thrust curves in SailboatWindMath.
 
 using System;
+using DynamicWind.Config;
 using DynamicWind.Patches;
 using Xunit;
 
@@ -87,8 +88,9 @@ public class SailboatWindMathTests
     [InlineData(1.0)]
     public void Blended_EqualsCrosswindEfficiencyAtFullFeather(double cg)
     {
-        Assert.Equal(SailboatWind.SailCrosswindEfficiency, SailboatWind.CrosswindBlendedAngleBoost(cg, 90.0), P);
-        Assert.Equal(SailboatWind.SailCrosswindEfficiency, SailboatWind.CrosswindBlendedAngleBoost(cg, -90.0), P);
+        float efficiency = MagicNumbers.Current.Shared.Sailboat.CrosswindEfficiency;
+        Assert.Equal(efficiency, SailboatWind.CrosswindBlendedAngleBoost(cg, 90.0), P);
+        Assert.Equal(efficiency, SailboatWind.CrosswindBlendedAngleBoost(cg, -90.0), P);
     }
 
     [Fact]
@@ -103,13 +105,14 @@ public class SailboatWindMathTests
     [Fact]
     public void Blended_MovesMonotonicallyFromRawToEfficiency()
     {
+        float efficiency = MagicNumbers.Current.Shared.Sailboat.CrosswindEfficiency;
         // At cosGamma = 1, the raw value 0.25 falls toward the 0 efficiency. The fall is strict and has no overshoot.
         double prev = SailboatWind.CrosswindBlendedAngleBoost(1.0, 45.0);
         for (double trim = 46; trim <= 90; trim += 1)
         {
             double v = SailboatWind.CrosswindBlendedAngleBoost(1.0, trim);
             Assert.True(v < prev, $"trim {trim}");
-            Assert.True(v >= SailboatWind.SailCrosswindEfficiency - 1e-9);
+            Assert.True(v >= efficiency - 1e-9);
             prev = v;
         }
         // The ramp is a square root. At the halfway angle (67.5 deg), the result is raw * (1 - sqrt(0.5)).

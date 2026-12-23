@@ -1,4 +1,4 @@
-// Weathervane and rotorvane block: placement needs solid support below, and the block drops when it loses that support.
+// Weathervane and rotorvane block. Placement needs solid support below. The block drops when it loses that support.
 
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -6,18 +6,20 @@ using Vintagestory.API.MathTools;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Weathervane block. A weathervane needs a support. The player can place it only if the block directly
-/// below has a solid top surface over at least the central 2x2 voxels of the face. The supporting block
-/// does the check through <see cref="Block.CanAttachBlockAt"/>, with an attachment area that covers those
-/// center voxels. Vanilla floor decorations, for example oil lamps and lanterns, use the same check. The
+/// Weathervane block. A weathervane needs a support. The player can place it only if the block below has a solid top
+/// surface. The surface must cover the central 2x2 voxels of the face.
+///
+/// The supporting block does the check through <see cref="Block.CanAttachBlockAt"/>, with an attachment area that
+/// covers those center voxels. Vanilla floor decorations, for example oil lamps and lanterns, use the same check. The
 /// check is therefore exact to the voxel for chiseled and partial blocks. A normal full block uses its
 /// <c>SideSolid[UP]</c> flag.
 /// </summary>
 public class BlockWeathervane : Block
 {
     // The central 2x2 voxels of the 16x16 top face (voxels 7 and 8 on each axis), in the top layer.
-    // The coordinates are in voxels (0..16). See the attachmentArea parameter of Block.CanAttachBlockAt.
-    private static readonly Cuboidi CenterTopArea = new(8, 15, 8, 9, 16, 9);
+    // The coordinates are in voxels, and the game reads both bounds as inclusive (see
+    // BlockEntityMicroBlock.CanAttachBlockAt).
+    private static readonly Cuboidi CENTER_TOP_AREA = new(7, 15, 7, 8, 16, 8);
 
     public override bool CanPlaceBlock(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel, ref string failureCode)
     {
@@ -52,6 +54,6 @@ public class BlockWeathervane : Block
     {
         BlockPos below = pos.DownCopy();
         Block belowBlock = blockAccessor.GetBlock(below);
-        return belowBlock.CanAttachBlockAt(blockAccessor, this, below, BlockFacing.UP, CenterTopArea);
+        return belowBlock.CanAttachBlockAt(blockAccessor, this, below, BlockFacing.UP, CENTER_TOP_AREA);
     }
 }

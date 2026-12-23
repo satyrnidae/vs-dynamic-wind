@@ -33,8 +33,10 @@ namespace DynamicWind.Entities;
 /// sail. Trim of a furled sail gives no thrust, with no extra code. Vanilla adds no sail force at
 /// <c>sailPosition == 0</c>.
 /// </summary>
-public class EntityBehaviorSailTrim : EntityBehavior
+public class EntityBehaviorSailTrim(Entity entity) : EntityBehavior(entity)
 {
+    private static MagicNumbers.SailboatGroup SailboatTuning => MagicNumbers.Current.Shared.Sailboat;
+
     #region Constants and Fields
 
     public const string Code = "dynamicwindsailtrim";
@@ -54,25 +56,21 @@ public class EntityBehaviorSailTrim : EntityBehavior
     public const string BillowAnimCode = "billowsail";
     private const float BillowMaxFrame = 99f;
 
-    private static float BillowEaseRatePerSec => MagicNumbers.Current.Shared.Sailboat.BillowEaseRatePerSec;
-
-    private static float SailboatTrimStepDeg => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg;
     // A selection box fires about once every six frames.
-    private static float SailboatSelectionBoxTrimStepDeg => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg * MagicNumbers.Current.Shared.Sailboat.SelectionBoxTrimStepMult;
+    private static float SailboatSelectionBoxTrimStepDeg => SailboatTuning.TrimStepDeg
+        * SailboatTuning.SelectionBoxTrimStepMult;
 
     // Selection box input and keyboard input share this rate, so the trim speed is the same for both input methods.
     // 30 deg per second.
-    private static float SailboatTrimRateDegPerSec => MagicNumbers.Current.Shared.Sailboat.TrimStepDeg * MagicNumbers.Current.Shared.Sailboat.TrimRateMult;
+    private static float SailboatTrimRateDegPerSec => SailboatTuning.TrimStepDeg * SailboatTuning.TrimRateMult;
 
     private bool warnedMissing;
 
-    /// <summary>The trim intent on the server: -1 to port, 0 idle, +1 to starboard. <c>SailboatWind.HandleCtrlTrim</c>
-    /// sets it.</summary>
+    /// <summary>The trim intent on the server. The value is -1 to port, 0 idle and +1 to starboard.
+    /// <c>SailboatWind.HandleCtrlTrim</c> sets it.</summary>
     private sbyte trimIntent;
 
     #endregion
-
-    public EntityBehaviorSailTrim(Entity entity) : base(entity) { }
 
     #region Properties
 
@@ -82,18 +80,20 @@ public class EntityBehaviorSailTrim : EntityBehavior
     /// value.</summary>
     public float CurrentAngleDeg { get; private set; }
 
-    /// <summary>The eased billow intensity in 0..1, which is how full the sail looks. Both sides compute it
-    /// independently from the same deterministic wind field and <see cref="CurrentAngleDeg"/>, as in the rest
-    /// of the client and server split of this mod. It therefore needs no extra network traffic.</summary>
+    /// <summary>The eased billow intensity in 0..1, which is how full the sail looks. Both sides compute it from the
+    /// same deterministic wind field and <see cref="CurrentAngleDeg"/>. The rest of the client and server split of
+    /// this mod works the same way. It therefore needs no extra network traffic.</summary>
     public float BillowIntensity { get; private set; }
 
     /// <summary>The state of the sail thrust model for this boat. <see cref="OnGameTick"/> refreshes it once
     /// per tick. <see cref="UpdateBillow"/> reads it, and so does the <c>.dwind sailgraph</c> HUD while open.
     /// They do not each run the full <c>GetWindSpeedAt</c> call of <c>SailboatWind.Evaluate</c> on their own
     /// schedule. That call runs the whole <c>OnGetWindSpeed</c> hook chain (front excess, orographic,
-    /// occlusion), so it is not a cheap read. The value is a default until the first gated tick below runs.
-    /// Its <c>WindMult</c> and <c>TrimMult</c> fields are the names in <c>SailboatWind</c> for the terms that
-    /// CLAUDE.md calls "windBoost" and "angleBoost".</summary>
+    /// occlusion), so it is not a cheap read.
+    ///
+    /// The value is a default until the first gated tick below runs. Its <c>WindMult</c> and <c>TrimMult</c> fields
+    /// are the names in <c>SailboatWind</c> for the terms that CLAUDE.md calls "windBoost" and
+    /// "angleBoost".</summary>
     internal SailboatWind.SailState LastState { get; private set; }
 
     public float TargetAngleDeg
@@ -127,10 +127,11 @@ public class EntityBehaviorSailTrim : EntityBehavior
     // (AnimationManager.LoadAnimator) and a cached one (AnimationCache.LoadAnimatorCached). The cache key is
     // only `entity.Code + shape base path`, not sailPosition. The clone of EntityBoat never sets that flag.
     // Every tessellation after the first therefore hits the cache and reuses the RootPoses and RootElems of
-    // the first cached sail branch. Elements that exist only in another branch (the clew ropes of each
-    // branch, the panel elements of the billow) then get no pose and render at raw rest geometry. A forced
-    // clear of the cache on each sailPosition change makes the next tessellation use the correct, uncached
-    // LoadAnimator path.
+    // the first cached sail branch.
+    //
+    // Some elements exist only in another branch, for example its clew ropes and billow panels. Those elements then
+    // get no pose and render at raw rest geometry. A forced clear of the cache on each sailPosition change makes the
+    // next tessellation use the correct, uncached LoadAnimator path.
 
     private void OnSailPositionChanged()
     {
@@ -174,32 +175,32 @@ public class EntityBehaviorSailTrim : EntityBehavior
     #region Sail Billow
 
     /// <summary>
-    /// Returns the target for <see cref="UpdateBillow"/>. It is a direct readout of
+    /// Eases <see cref="BillowIntensity"/> toward its target. It is a direct readout of
     /// <see cref="SailboatWind.SailState.CombinedMult"/> (both terms), so the wind speed still matters. A
-    /// becalmed but well-trimmed sail is a different case from a filled sail. The old
-    /// <c>lift * SpeedFactor(windSpeed)</c> calculation did not show that.
+    /// becalmed but well-trimmed sail is a different case from a filled sail. A calculation from lift and wind speed
+    /// alone does not show that.
     /// - A <c>CombinedMult</c> of 0% or less shows no billow.
-    /// - <c>BillowMaxMult</c> (45%) shows a fully filled sail. It is 5 points below the realistic ceiling of
-    ///   about 50%, so a maxed-out sail clearly reads as full.
+    /// - <c>BillowMaxMult</c> shows a fully filled sail. It sits a little below the realistic ceiling,
+    ///   so a maxed-out sail clearly reads as full.
     /// The map goes through <c>sqrt</c> and is not linear. Most of the useful range of a modestly trimmed sail
-    /// is in the bottom third of [0, 45%]. A linear map made those sails look almost the same as a luffing
-    /// sail. <c>sqrt</c> puts the visible growth into that low range and tapers near the maximum. The value
-    /// is zero when the sail is furled, because vanilla adds no sail force at <c>sailPosition == 0</c>. It is
-    /// also zero when the legacy heading model is active, because no angle mult exists to read.
+    /// is in the bottom third of [0, <c>BillowMaxMult</c>]. A linear map made those
+    /// sails look almost the same as a luffing sail.
+    ///
+    /// <c>sqrt</c> puts the visible growth into that low range. It tapers near the maximum. The value is zero when
+    /// the sail is furled, because vanilla adds no sail force at <c>sailPosition == 0</c>. It is also zero when the
+    /// legacy heading model is active, because no angle mult exists to read.
     /// </summary>
-    private static float BillowMaxMult => MagicNumbers.Current.Shared.Sailboat.BillowMaxMult;
-
     private void UpdateBillow(float dt)
     {
         float target = 0f;
-        if (entity is EntityBoat boat && boat.WatchedAttributes.GetInt("sailPosition", 0) > 0
-            && LastState.Valid && LastState.AngleModel)
+        if (entity is EntityBoat boat && boat.WatchedAttributes.GetInt("sailPosition") > 0
+                                      && LastState is { Valid: true, AngleModel: true })
         {
-            float fraction = GameMath.Clamp((float)LastState.CombinedMult / BillowMaxMult, 0, 1);
+            float fraction = GameMath.Clamp((float)LastState.CombinedMult / SailboatTuning.BillowMaxMult, 0, 1);
             target = (float)Math.Sqrt(fraction);
         }
 
-        float step = BillowEaseRatePerSec * dt;
+        float step = SailboatTuning.BillowEaseRatePerSec * dt;
         float delta = target - BillowIntensity;
         BillowIntensity += Math.Abs(delta) <= step ? delta : Math.Sign(delta) * step;
     }
@@ -236,11 +237,12 @@ public class EntityBehaviorSailTrim : EntityBehavior
         if (animManager?.Animator == null) return;
 
         // GetAnimationState reads the static table of every animation that the shape defines. It therefore
-        // returns non-null permanently once the animator exists, also if this animation is not active. An
-        // earlier version used that check for "already started". StartAnimation then fired only on the first
-        // tick and never again after a deactivation. A tessellation, for example, builds the animator again
-        // with new, inactive RunningAnimation objects. IsAnimationActive checks the real active flag. Vanilla
-        // EntityBoat.OnRenderFrame uses the same pattern to keep the weathervane animation running.
+        // returns non-null permanently once the animator exists, also if this animation is not active. As an "already
+        // started" check, it would start the animation only on the first tick and never again after a deactivation. A
+        // tessellation, for example, builds the animator again with new, inactive RunningAnimation objects.
+        //
+        // IsAnimationActive checks the real active flag. Vanilla EntityBoat.OnRenderFrame uses the same pattern to
+        // keep the weathervane animation running.
         if (!animManager.IsAnimationActive(SwingAnimCode))
         {
             animManager.StartAnimation(SwingAnimCode);
@@ -284,9 +286,9 @@ public class EntityBehaviorSailTrim : EntityBehavior
 
     /// <summary>
     /// Writes the synced target and skips writes that change nothing. <c>SyncedTreeAttribute.SetFloat</c>
-    /// calls <c>MarkPathDirty</c> on every call. An unconditional write on each tick would broadcast the angle
-    /// again and fire the modified listeners again, also while the sail sits against its +/- limit with the
-    /// key still held.
+    /// calls <c>MarkPathDirty</c> on every call. An unconditional write on each tick would broadcast the angle again
+    /// and fire the modified listeners again. It would also do so while the sail sits against its +/- limit with the
+    /// key held.
     /// </summary>
     private void SetTarget(float value)
     {
@@ -296,14 +298,13 @@ public class EntityBehaviorSailTrim : EntityBehavior
 
     /// <summary>
     /// Sets the held trim direction for this boat on the server. <c>SailboatWind.HandleCtrlTrim</c> calls it
-    /// for Ctrl+A/D on the turn keys of the tiller. This is the only keyboard input path. The earlier
-    /// bracket-key hotkeys and packet were removed after this path worked.
+    /// for Ctrl+A/D on the turn keys of the tiller. This is the only keyboard input path.
     /// </summary>
     public void SetTrimIntent(sbyte dir) => trimIntent = (sbyte)Math.Sign(dir);
 
     /// <summary>Moves the sail by one selection-box step on the server, for a click on a sheet handle box.
     /// It uses <c>SailboatSelectionBoxTrimStepDeg</c> and not the keyboard step
-    /// <see cref="SailboatTrimStepDeg"/>, because <see cref="OnInteract"/> fires only once every few ticks.
+    /// <c>TrimStepDeg</c>, because <see cref="OnInteract"/> fires only once every few ticks.
     /// With the constant-rate catch-up of <see cref="Ease"/>, both input methods then give the same
     /// effective trim speed.</summary>
     public void StepTrim(int dir)
@@ -338,13 +339,13 @@ public class EntityBehaviorSailTrim : EntityBehavior
         EntityBehaviorSelectionBoxes? boxes = entity.GetBehavior<EntityBehaviorSelectionBoxes>();
         if (boxes == null) return null;
 
-        if (boxes.IsAPCode(es, SheetLAP))
+        if (boxes.IsAPCode(es, SheetLeftActionPointName))
         {
-            return new[] { Help("dynamicwind:sailboat-trimport") };
+            return [Help("dynamicwind:sailboat-trimport")];
         }
-        if (boxes.IsAPCode(es, SheetRAP))
+        if (boxes.IsAPCode(es, SheetRightActionPointName))
         {
-            return new[] { Help("dynamicwind:sailboat-trimstarboard") };
+            return [Help("dynamicwind:sailboat-trimstarboard")];
         }
         return null;
     }
@@ -361,15 +362,15 @@ public class EntityBehaviorSailTrim : EntityBehavior
         EntityBehaviorSelectionBoxes? boxes = entity.GetBehavior<EntityBehaviorSelectionBoxes>();
         EntitySelection? es = (byEntity as EntityPlayer)?.EntitySelection;
         if (boxes == null || es == null) return 0;
-        // IsAPCode is safe for these two codes. It skips selection box index 0, and the entity patch of the mod
-        // appends both codes to the vanilla list, so neither code can be at index 0.
-        if (boxes.IsAPCode(es, SheetLAP)) return -1;
-        if (boxes.IsAPCode(es, SheetRAP)) return 1;
+        // IsAPCode is safe for these two codes. It skips selection box index 0. The entity patch of the mod appends
+        // both codes to the vanilla list. Neither code can therefore be at index 0.
+        if (boxes.IsAPCode(es, SheetLeftActionPointName)) return -1;
+        if (boxes.IsAPCode(es, SheetRightActionPointName)) return 1;
         return 0;
     }
 
-    private const string SheetLAP = "SheetLAP";
-    private const string SheetRAP = "SheetRAP";
+    private const string SheetLeftActionPointName = "SheetLAP";
+    private const string SheetRightActionPointName = "SheetRAP";
 
     #endregion
 }

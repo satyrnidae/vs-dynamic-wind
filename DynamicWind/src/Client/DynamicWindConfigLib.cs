@@ -29,10 +29,15 @@ internal static class DynamicWindConfigLib
     /// and <c>game:dynamicwind-client</c> holds its display name.</summary>
     public const string ClientDomain = "dynamicwind-client";
 
-    /// <param name="requestServerApply">Called when the user edits a synced setting. It must send the config
-    /// to the server.</param>
-    /// <param name="applyLocal">Called to apply the synced config object to the local state, once at start
-    /// and on each ConfigLib server sync.</param>
+    /// <summary>Registers the synced and the client config with ConfigLib.</summary>
+    /// <param name="api">The API of this side.</param>
+    /// <param name="config">The synced config object.</param>
+    /// <param name="clientConfig">The config object of the local player.</param>
+    /// <param name="requestServerApply">Called when the user edits a synced setting.
+    /// It sends the config to the server.</param>
+    /// <param name="applyLocal">Called to apply the synced config object to the local state.
+    /// It runs once at start and on each ConfigLib server sync.</param>
+    /// <param name="logger">The logger of the mod.</param>
     public static void TryRegister(ICoreAPI api, DynamicWindConfig config, DynamicWindClientConfig clientConfig,
         Action requestServerApply, Action applyLocal, ILogger logger)
     {
@@ -42,10 +47,11 @@ internal static class DynamicWindConfigLib
         // Each registration uses the real file of its class as its path, so ConfigLib and the mod read and
         // write the same two files. Neither file holds settings of the other class. A server write of the
         // synced file therefore cannot replace client values, which was the reason for the separate
-        // ConfigLib file of older versions. ConfigLib reloads a file when it changes on disk, but it raises
-        // a change event only for a value that differs, so a write by the mod does not start a save loop.
-        // A multiplayer client saves only "clientside" settings, so it never writes server values into its
-        // own config.json.
+        // ConfigLib file of older versions. ConfigLib reloads a file when it changes on disk. It raises a change
+        // event only for a value that differs. A write by the mod therefore does not start a save loop.
+        //
+        // A multiplayer client saves only "clientside" settings, so it never writes server values into its own
+        // config.json.
         string domain = DynamicWindModCommon.Domain;
         configLib.RegisterCustomManagedConfig(
             domain,
