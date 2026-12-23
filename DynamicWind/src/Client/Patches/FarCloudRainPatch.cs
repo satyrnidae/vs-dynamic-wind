@@ -1,5 +1,6 @@
 // Client Harmony patch that draws rain clouds over map regions that the client did not load.
 
+using System;
 using System.Reflection;
 using HarmonyLib;
 using Vintagestory.API.Common;
@@ -19,14 +20,21 @@ internal static class FarCloudRainPatch
 {
     public static void Apply(Harmony harmony, ILogger logger)
     {
-        MethodInfo? target = AccessTools.Method(typeof(WeatherDataReaderBase), "LoadLerp");
-        if (target == null || AccessTools.Field(typeof(WeatherDataReaderBase), "api") == null
-            || AccessTools.Field(typeof(WeatherDataReaderBase), "ws") == null)
+        try
         {
-            logger.Warning("[dynamicwind] WeatherDataReaderBase.LoadLerp not found; far clouds show no rain.");
-            return;
+            MethodInfo? target = AccessTools.Method(typeof(WeatherDataReaderBase), "LoadLerp");
+            if (target == null || AccessTools.Field(typeof(WeatherDataReaderBase), "api") == null
+                || AccessTools.Field(typeof(WeatherDataReaderBase), "ws") == null)
+            {
+                logger.Warning("[dynamicwind] WeatherDataReaderBase.LoadLerp not found; far clouds show no rain.");
+                return;
+            }
+            harmony.Patch(target, postfix: new HarmonyMethod(typeof(FarCloudRainPatch), nameof(Postfix)));
         }
-        harmony.Patch(target, postfix: new HarmonyMethod(typeof(FarCloudRainPatch), nameof(Postfix)));
+        catch (Exception e)
+        {
+            logger.Warning("[dynamicwind] Failed to patch WeatherDataReaderBase.LoadLerp; far clouds show no rain: {0}", e);
+        }
     }
 
     // In singleplayer, the server readers also run this method. The side check skips them.
