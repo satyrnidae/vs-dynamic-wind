@@ -262,8 +262,6 @@ public sealed class MagicNumbers
         [ProtoMember(9)] [MagicRange(0, 100)] public double NoiseFreq { get; set; } = 1.3;
         /// <summary>The weight of the forest density nudge in the terrain baseline.</summary>
         [ProtoMember(10)] [MagicRange(0, 1)] public double ForestWeight { get; set; } = 0.15;
-        /// <summary>The blend weight of vanilla rainfall toward the humidity value.</summary>
-        [ProtoMember(11)] [MagicRange(0, 1)] public float RainfallBlendWeight { get; set; } = 0.7f;
 
         internal void ValidateArrays(HumidityGroup defaults, List<string> warnings)
         {
@@ -312,7 +310,7 @@ public sealed class MagicNumbers
     public sealed class ClimateGroup
     {
         /// <summary>The gain on the wind excess that pressure cells add above the calm baseline.</summary>
-        [MagicRange(0, 100)] public double FrontWindStrength { get; set; } = 0.4;
+        [MagicRange(0, 100)] public double FrontWindStrength { get; set; } = 0.15;
         /// <summary>The gust multiplier of an occluded front.</summary>
         [MagicRange(0, 100)] public double OccludedWindMult { get; set; } = 1.6;
         /// <summary>The gust multiplier of a cold front.</summary>
@@ -549,7 +547,7 @@ public sealed class MagicNumbers
         /// <summary>The catch distance factor on the radius of the caught cell.</summary>
         [MagicRange(0, 100)] public double OcclusionCatchTargetRadiusFactor { get; set; } = 0.3;
         /// <summary>The minimum |strength| of a catch or reach target.</summary>
-        [MagicRange(0, 100)] public float OcclusionNeighbourMinStrength { get; set; } = 0.15f;
+        [MagicRange(0, 100)] public float OcclusionNeighborMinStrength { get; set; } = 0.15f;
         /// <summary>The slowdown of reach growth per unit of air mass contrast.</summary>
         [MagicRange(0, 100)] public double DeltaTSlowdownScale { get; set; } = 1.5;
         /// <summary>How long a cell renders the occluded symbol, in hours.</summary>
@@ -671,7 +669,6 @@ public sealed class MagicNumbers
         public IsobarsGroup Isobars { get; set; } = new();
         public RadarGroup Radar { get; set; } = new();
         public WindArrowsGroup WindArrows { get; set; } = new();
-        public CloudsGroup Clouds { get; set; } = new();
         public VanesGroup Vanes { get; set; } = new();
 
         internal void ValidateCrossFields(ClientSection d, List<string> warnings)
@@ -741,9 +738,9 @@ public sealed class MagicNumbers
         /// <summary>The precipitation below which a cell shows nothing.</summary>
         [MagicRange(0, 10)] public float MinPrecip { get; set; } = 0.04f;
         /// <summary>The precipitation that maps to the red end of the ramp.</summary>
-        [MagicRange(0, 10, MinExclusive = true)] public double RampFullPrecip { get; set; } = 0.9;
+        [MagicRange(0, 10, MinExclusive = true)] public double RampFullPrecip { get; set; } = 3.0;
         /// <summary>The power curve exponent of the color ramp.</summary>
-        [MagicRange(0, 10, MinExclusive = true)] public double RampExponent { get; set; } = 2.0;
+        [MagicRange(0, 10, MinExclusive = true)] public double RampExponent { get; set; } = 1.5;
     }
 
     /// <summary>Wind arrow overlay of <c>WindArrowMapLayer</c>.</summary>
@@ -751,13 +748,6 @@ public sealed class MagicNumbers
     {
         /// <summary>The number of arrows along each side of the screen grid.</summary>
         [MagicRange(4, 64)] public int Grid { get; set; } = 24;
-    }
-
-    /// <summary>Cloud drift of <c>CloudRendererPatch</c>.</summary>
-    public sealed class CloudsGroup
-    {
-        /// <summary>The multiplier from wind to cloud drift speed.</summary>
-        [MagicRange(0, 100)] public float CloudSpeedScale { get; set; } = 3.0f;
     }
 
     /// <summary>Weathervane and rotorvane motion and sound.</summary>

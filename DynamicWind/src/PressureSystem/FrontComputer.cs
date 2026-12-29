@@ -176,8 +176,8 @@ public static class FrontComputer
                 float strength = Math.Abs(c.Strength);
                 double speed = Math.Sqrt(c.VelX * c.VelX + c.VelZ * c.VelZ);
 
-                double centre = field.CellPressureAt(ex[i], ez[i], totalHours);
-                if (Math.Abs(centre) < MarkerMinStrength) continue;
+                double center = field.CellPressureAt(ex[i], ez[i], totalHours);
+                if (Math.Abs(center) < MarkerMinStrength) continue;
 
                 if (totalHours < c.OccludedUntilTotalHours)
                 {
@@ -213,17 +213,17 @@ public static class FrontComputer
                     // Its facing follows the movement of that connecting line. That movement is the velocity
                     // of the neighbor relative to this low. The velocity of the low itself is near zero by
                     // definition, so it is not a useful facing reference.
-                    int neighbour = FindNearestSignificantCell(significantIndices, i, ex, ez);
+                    int neighbor = FindNearestSignificantCell(significantIndices, i, ex, ez);
                     double fallbackAngle = field.PolewardZSign(ez[i]) > 0 ? Math.PI / 2.0 : -Math.PI / 2.0;
-                    double bearingAngle = neighbour >= 0
-                        ? Math.Atan2(ez[neighbour] - ez[i], ex[neighbour] - ex[i])
+                    double bearingAngle = neighbor >= 0
+                        ? Math.Atan2(ez[neighbor] - ez[i], ex[neighbor] - ex[i])
                         : fallbackAngle;
                     float statReach = (c.ColdFrontReach + c.WarmFrontReach) * 0.5f;
 
                     Vec2d[] statPts = BuildFrontLine(field, totalHours, elapsed, i, c, ex[i], ez[i], bearingAngle, statReach);
 
-                    double relVelX = neighbour >= 0 ? field.Cells[neighbour].VelX - c.VelX : Math.Cos(bearingAngle);
-                    double relVelZ = neighbour >= 0 ? field.Cells[neighbour].VelZ - c.VelZ : Math.Sin(bearingAngle);
+                    double relVelX = neighbor >= 0 ? field.Cells[neighbor].VelX - c.VelX : Math.Cos(bearingAngle);
+                    double relVelZ = neighbor >= 0 ? field.Cells[neighbor].VelZ - c.VelZ : Math.Sin(bearingAngle);
                     double relSpeed = Math.Sqrt(relVelX * relVelX + relVelZ * relVelZ);
                     NormalizeOrFallback(relVelX, relVelZ, relSpeed, bearingAngle, out double statRefX, out double statRefZ);
 

@@ -53,7 +53,7 @@ and links the rest of the world to it.
 - Moving lows have warm fronts and cold fronts. A cold front can catch another system.
   This makes an occluded front, and the low then fades faster.
 - Air masses have a temperature. Fronts change the local temperature.
-- Humidity follows terrain, water, and pressure. It changes the rainfall value.
+- Humidity follows terrain, water, and pressure. It does not change rain.
   An optional line shows humidity in the HUD Clock mod. An optional link to Immersive
   Body Temperature uses humidity.
 

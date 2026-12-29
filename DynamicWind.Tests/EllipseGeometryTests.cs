@@ -40,7 +40,7 @@ public class EllipseGeometryTests
     }
 
     [Fact]
-    public void Norm2_AtCentreIsZero()
+    public void Norm2_AtCenterIsZero()
     {
         Assert.Equal(0.0, EllipseGeometry.Norm2(Ellipse(2000f, 800f, 0.3f), 0, 0), 12);
     }
@@ -66,7 +66,7 @@ public class EllipseGeometryTests
     }
 
     [Fact]
-    public void Radial_AtCentreFallsBackToTheCrossStreamAxis()
+    public void Radial_AtCenterFallsBackToTheCrossStreamAxis()
     {
         // The expected value comes from the code. A zero gradient returns (cos o, sin o).
         EllipseGeometry.Radial(Ellipse(2000f, 800f, 0.9f), 0, 0, out double nx, out double nz);

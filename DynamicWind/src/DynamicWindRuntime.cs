@@ -17,6 +17,10 @@ public static class DynamicWindRuntime
     public static DynamicWindConfig? ServerConfig;
 
     public static WindField? ClientField;
+
+    /// <summary>The latest worldgen climate window from the server. The client replaces it as a whole, and the
+    /// cloud thread reads it with no lock.</summary>
+    public static volatile TerrainSystem.ClimateGrid? ClientClimateGrid;
     /// <summary>The client copy of the synced settings. In multiplayer, the server values replace it.</summary>
     public static DynamicWindConfig? ClientSyncedConfig;
     /// <summary>The settings of the local player. They never go over the network.</summary>

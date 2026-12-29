@@ -46,7 +46,6 @@ public abstract class DynamicWindModCommon : ModSystem
     private static double FrontWindStrength => Climate.FrontWindStrength;
     private static float FrontTemperatureMax => Climate.FrontTemperatureMax;
     private static float ThermalTemperatureMax => Climate.ThermalTemperatureMax;
-    private static float HumidityRainfallBlendWeight => MagicNumbers.Current.Shared.Humidity.RainfallBlendWeight;
     private static double OcclusionLightThreshold => Climate.OcclusionLightThreshold;
     private static double OcclusionSharpness => Climate.OcclusionSharpness;
     private static double OcclusionMinFactor => Climate.OcclusionMinFactor;
@@ -81,7 +80,8 @@ public abstract class DynamicWindModCommon : ModSystem
             .RegisterMessageType(typeof(WindFieldState))
             .RegisterMessageType(typeof(ConfigUpdateRequestPacket))
             .RegisterMessageType(typeof(TerrainGridPacket))
-            .RegisterMessageType(typeof(MagicNumbersPacket));
+            .RegisterMessageType(typeof(MagicNumbersPacket))
+            .RegisterMessageType(typeof(ClimateGridPacket));
     }
 
     protected void LoadConfig(ICoreAPI api)
@@ -297,13 +297,14 @@ public abstract class DynamicWindModCommon : ModSystem
     /// land, cool deep water) adds a smaller shift of up to <see cref="ThermalTemperatureMax"/> deg C. Both
     /// terms come from the same synced <see cref="WindField"/> as everywhere else, so the server and the
     /// client agree. The worldgen base climate does not change. Only live ("now" and dated) lookups shift.
+    ///
+    /// The hook never writes <c>Rainfall</c>. In a live lookup, vanilla stores the precipitation intensity there,
+    /// and the rain particles read it. Humidity has its own consumers (see <see cref="WindField.HumidityAt"/>).
     /// </summary>
     protected void OnGetClimate(ref ClimateCondition climate, BlockPos pos, EnumGetClimateMode mode, double totalDays)
     {
         if (climate == null || mode == EnumGetClimateMode.WorldGenValues) return;
         if (inClimateHandler) return;
-        bool humidityActive = Config.HumidityEnabled;
-
         inClimateHandler = true;
         try
         {
@@ -323,16 +324,6 @@ public abstract class DynamicWindModCommon : ModSystem
             }
 
             climate.Temperature += (float)(frontDelta + thermalDelta);
-
-            // Humidity. Blend the vanilla Rainfall toward the value from terrain, pressure and noise. Everything
-            // that already reads the live Rainfall then gets dynamic humidity with no extra code. This includes
-            // crop growth, farmland moisture, the climate lookups of other mods and the Rainfall line of HUD
-            // Clock. See WindField.HumidityAt and "Humidity" in CLAUDE.md.
-            if (humidityActive)
-            {
-                double humidity = Field.HumidityAt(pos.X, pos.Z, totalHours);
-                climate.Rainfall = climate.Rainfall + (float)(HumidityRainfallBlendWeight * (humidity - climate.Rainfall));
-            }
         }
         finally
         {
