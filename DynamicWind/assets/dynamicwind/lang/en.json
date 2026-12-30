@@ -151,5 +151,9 @@
     "item-directional-westeast-tinbronze": "West-east directional (Tin bronze)",
     "item-directional-westeast-blackbronze": "West-east directional (Black bronze)",
     "item-directional-westeast-iron": "West-east directional (Iron)",
-    "item-directional-westeast-steel": "West-east directional (Steel)"
+    "item-directional-westeast-steel": "West-east directional (Steel)",
+    "sailgraph-wind": "wind",
+    "sailgraph-trim": "trim",
+    "sailgraph-combined": "combined",
+    "sailgraph-timeaxis": "-10s .. now"
 }

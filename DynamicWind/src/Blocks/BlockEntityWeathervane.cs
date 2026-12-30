@@ -7,18 +7,18 @@ using Vintagestory.API.Common;
 namespace DynamicWind.Blocks;
 
 /// <summary>
-/// Weathervane block entity. The block model holds the static post and compass letters (<c>stalk</c>,
-/// <c>nsbone</c>, <c>webone</c>). <see cref="WeathervaneRenderer"/> renders the <c>upperportion</c>
-/// (the arrow) and rotates it to point downwind. At yaw 0, the arrow points north (-Z), as in the model.
-/// The class samples the wind through the directional <c>GetWindSpeedAt</c> hook.
-/// <see cref="BlockEntityVaneBase"/> holds the shared mesh, tessellation, dispose and block info code.
+/// Weathervane block entity. The <c>stationary</c> group of the block model holds the post and compass letters.
+/// <see cref="WeathervaneRenderer"/> renders the <c>rotating</c> group (the arrow) and rotates it to point downwind.
+/// At yaw 0, the arrow points north (-Z), as in the model. The class samples the wind through the directional
+/// <c>GetWindSpeedAt</c> hook. <see cref="BlockEntityVaneBase"/> holds the shared mesh, tessellation, dispose and
+/// block info code.
 /// </summary>
 public class BlockEntityWeathervane : BlockEntityVaneBase
 {
     // The model has two top-level groups. The base class bakes "stationary" (the post and compass letters)
     // into a static mesh. WeathervaneRenderer draws "rotating" (the arrow assembly that tracks the wind) and
     // rotates it about the block center.
-    private static readonly string[] ArrowElements = { "rotating/*" };
+    private static readonly string[] ARROW_ELEMENTS = ["rotating/*"];
 
     protected override AssetLocation ShapeLocation => new("dynamicwind", "shapes/block/weathervane.json");
     protected override string BaseMeshDebugName => "weathervane-base";
@@ -26,10 +26,10 @@ public class BlockEntityWeathervane : BlockEntityVaneBase
 
     protected override IRenderer CreateRenderer(ICoreClientAPI capi, Shape shape, ITexPositionSource tex)
     {
-        capi.Tesselator.TesselateShape("weathervane-arrow", shape, out MeshData arrowMesh, tex, null, 0, 0, 0, null, ArrowElements);
+        capi.Tesselator.TesselateShape("weathervane-arrow", shape, out MeshData arrowMesh, tex, null, 0, 0, 0, null, ARROW_ELEMENTS);
 
-        WeathervaneRenderer renderer = new(capi, this);
-        renderer.SetMesh(capi.Render.UploadMesh(arrowMesh));
-        return renderer;
+        WeathervaneRenderer arrowRenderer = new(capi, this);
+        arrowRenderer.SetMesh(capi.Render.UploadMesh(arrowMesh));
+        return arrowRenderer;
     }
 }

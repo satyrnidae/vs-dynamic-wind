@@ -23,7 +23,7 @@ public sealed class WorldgenClimateSampler
     // The climate map padding in GenMaps.OnMapRegionGen.
     private const int Padding = 2;
 
-    private static readonly MethodInfo MemberwiseCloneMethod = AccessTools.Method(typeof(object), "MemberwiseClone");
+    private static readonly MethodInfo MEMBERWISE_CLONE_METHOD = AccessTools.Method(typeof(object), "MemberwiseClone");
 
     private readonly MapLayerBase generator;
     private readonly int noiseSize;
@@ -49,10 +49,10 @@ public sealed class WorldgenClimateSampler
         return new WorldgenClimateSampler(Copy(genMaps.climateGen), genMaps.noiseSizeClimate, regionSize, mapSizeX, mapSizeZ);
     }
 
-    // Copies a generator and the objects that it reads its seed from: the parent layer and the climate noise.
+    // Copies a generator, its parent layer and its climate noise. The generator reads its seed from those objects.
     private static T Copy<T>(T source) where T : class
     {
-        T copy = (T)MemberwiseCloneMethod.Invoke(source, null)!;
+        T copy = (T)MEMBERWISE_CLONE_METHOD.Invoke(source, null)!;
         foreach (string name in new[] { "parent", "noiseMap" })
         {
             FieldInfo? field = null;

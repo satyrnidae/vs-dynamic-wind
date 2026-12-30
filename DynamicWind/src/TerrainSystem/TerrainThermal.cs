@@ -1,7 +1,7 @@
 // Near-surface temperature anomaly from terrain and water, which drives the sea breeze.
 
-using DynamicWind.Config;
 using System;
+using DynamicWind.Config;
 using DynamicWind.WindSystem;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
@@ -15,36 +15,35 @@ namespace DynamicWind.TerrainSystem;
 ///   gives the marine layer and the sea breeze. In the cold season, relatively warm water is warmer than
 ///   the frozen land beside it. This gives real nor'easters, polar lows and lake-effect systems.
 /// The class computes the anomaly from the terrain (seabed) height and the climate and season at a
-/// position. The time of day modulates it. The water term scales with the water depth (sea level minus
-/// seabed). A shallow coast therefore reads near neutral, and a deep ocean reads strong. The same code runs
-/// on the server and the client. A far or ungenerated column returns 0 (neutral).
+/// position.
 ///
-/// Day and night: land keeps a large baseline at night from stored ground heat, and it peaks at solar
-/// noon. The magnitude for water is stronger at night for both signs. The air and water contrast is
-/// sharpest when the land stops radiating. This reverses the coastal flow into a night-time land breeze.
+/// The time of day modulates it. The water term scales with the water depth (sea level minus seabed). A shallow coast
+/// therefore reads near neutral, and a deep ocean reads strong. The same code runs on the server and the client. A
+/// far or ungenerated column returns 0 (neutral).
+///
+/// Day and night. Land keeps a large baseline at night from stored ground heat, and it peaks at solar noon. The
+/// magnitude for water is stronger at night for both signs. The air and water contrast is sharpest when the land
+/// stops radiating. This reverses the coastal flow into a night-time land breeze.
 ///
 /// This field is a temperature, not a pressure. Temperature is the primary physical quantity in a
 /// thermally direct circulation. Two consumers read it:
 /// - The climate temperature shift in <c>DynamicWindModCommon.OnGetClimate</c>.
-/// - The sea breeze term in <see cref="WindField.WindAt"/>, which blows up the temperature gradient,
+/// - The sea breeze term in <see cref="WindField.WindAt(double,double,double)"/>,
+///   which blows up the temperature gradient,
 ///   toward warmer air and into the thermal low.
 /// The field does not feed <see cref="WindField.PressureAt"/>. A pressure system pinned to the ground was
-/// not physical. Pressure is now purely synoptic: moving cells and the altitude lapse. See CLAUDE.md.
+/// not physical. Pressure is purely synoptic. It comes from moving cells and the altitude lapse. See CLAUDE.md.
 ///
 /// Sign convention: + is warmer than ambient, - is cooler.
 /// </summary>
 internal static class TerrainThermal
 {
-    /// <summary>The nominal peak magnitude of the anomaly, in deg C. A strong land and water contrast reads
-    /// about this far from ambient. A caller that needs a normalized [-1, 1] shape divides by this value.</summary>
-    public static double Amplitude => MagicNumbers.Current.Shared.Thermal.Amplitude;
-    // The depth in blocks that gives the full water term.
-    private static double WaterFullDepth => MagicNumbers.Current.Shared.Thermal.WaterFullDepth;
+    private static MagicNumbers.ThermalGroup ThermalTuning => MagicNumbers.Current.Shared.Thermal;
 
-    /// <summary>The center of the "Summer" season band from GameCalendar.GetSeason: (0.4685 + 0.726) / 2.</summary>
+    /// <summary>The center of the "Summer" season band from GameCalendar.GetSeason, (0.4685 + 0.726) / 2.</summary>
     public const double SummerPeakRel = 0.59725;
 
-    /// <summary>Returns the seasonal warmth for a <c>GetSeasonRel</c> value: +1 at midsummer, -1 at
+    /// <summary>Returns the seasonal warmth for a <c>GetSeasonRel</c> value. It is +1 at midsummer and -1 at
     /// midwinter.</summary>
     public static double SummerWarmth(float seasonRel) => Math.Cos(2.0 * Math.PI * (seasonRel - SummerPeakRel));
 
@@ -66,18 +65,18 @@ internal static class TerrainThermal
 
         if (depth > 0)
         {
-            // Water: the season sets the sign (see the class doc), and the depth sets the scale. Shallow
-            // water is weak and deep water is strong. The blend is continuous, so shoulder seasons taper
-            // toward neutral and do not switch hard. The term is stronger at night for both signs.
-            double depthFactor = depth / WaterFullDepth;
+            // For water, the season sets the sign (see the class doc) and the depth sets the scale. Shallow water is
+            // weak and deep water is strong. The blend is continuous, so shoulder seasons taper toward neutral and do
+            // not switch hard. The term is stronger at night for both signs.
+            double depthFactor = depth / ThermalTuning.WaterFullDepth;
             if (depthFactor > 1) depthFactor = 1;
             double seasonWarmth = SeasonWarmthAt(world, pos); // +1 midsummer, -1 midwinter, 0 with no season.
             double sign = -seasonWarmth; // Summer makes water cooler (-). Winter makes water warmer (+).
-            double nightBoost = 1.0 + 0.6 * (1.0 - diurnal); // 1.0 at noon, 1.6 at night.
-            return sign * (MagicNumbers.Current.Shared.Thermal.WaterMagnitude * depthFactor) * Amplitude * nightBoost;
+            double nightBoost = 1.0 + ThermalTuning.WaterNightBoost * (1.0 - diurnal);
+            return sign * (ThermalTuning.WaterMagnitude * depthFactor) * ThermalTuning.Amplitude * nightBoost;
         }
 
-        // Land: dry, sun-exposed ground heats most, and wet or forested ground heats less. Warmer and sunnier
+        // On land, dry and sun-exposed ground heats most. Wet or forested ground heats less. Warmer and sunnier
         // conditions give a warmer anomaly.
         pos.Y = terrainY;
         ClimateCondition cc = world.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.NowValues, totalHours / world.Calendar.HoursPerDay);
@@ -90,7 +89,7 @@ internal static class TerrainThermal
         // Stored heat gives a floor of 0.45 at night, because the ground stays warm. The value rises to 1 at
         // solar noon. Land therefore stays warmer than ambient at night, but less than under the midday sun.
         double mag = (th.DiurnalBase + th.DiurnalGain * diurnal) * (th.TemperatureBase + th.TemperatureGain * tempFactor);
-        return coeff * mag * Amplitude;
+        return coeff * mag * ThermalTuning.Amplitude;
     }
 
     /// <summary>Returns 0 at night and peaks near solar noon, as a sine over the daylight half.</summary>

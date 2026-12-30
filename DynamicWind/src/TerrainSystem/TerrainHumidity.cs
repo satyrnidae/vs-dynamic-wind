@@ -20,18 +20,17 @@ namespace DynamicWind.TerrainSystem;
 /// </summary>
 internal static class TerrainHumidity
 {
-    // Small, because the worldgen rainfall noise is the main term.
-    private static double ForestWeight => MagicNumbers.Current.Shared.Humidity.ForestWeight;
+    private static MagicNumbers.HumidityGroup HumidityTuning => MagicNumbers.Current.Shared.Humidity;
 
     public static double WorldgenBaselineAt(IWorldAccessor world, double x, double z)
     {
         var pos = new BlockPos((int)x, 0, (int)z, 0);
         // WorldGenValues mode does not use totalDays (see the IBlockAccessor.GetClimateAt docs), so 0 is correct.
-        ClimateCondition cc = world.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.WorldGenValues, 0.0);
+        ClimateCondition cc = world.BlockAccessor.GetClimateAt(pos, EnumGetClimateMode.WorldGenValues);
         if (cc == null) return 0.5;
 
         double rainfall = GameMath.Clamp(cc.WorldgenRainfall, 0f, 1f);
         double forest = GameMath.Clamp(cc.ForestDensity, 0f, 1f);
-        return GameMath.Clamp(rainfall + ForestWeight * (forest - 0.5), 0.0, 1.0);
+        return GameMath.Clamp(rainfall + HumidityTuning.ForestWeight * (forest - 0.5), 0.0, 1.0);
     }
 }

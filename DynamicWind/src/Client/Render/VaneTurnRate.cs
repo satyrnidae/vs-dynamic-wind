@@ -1,7 +1,7 @@
 // Turn rate for the vane renderers. A vane turns slowly in light wind and quickly in strong wind.
 
-using DynamicWind.Config;
 using System;
+using DynamicWind.Config;
 using DynamicWind.Utils;
 using Vintagestory.API.MathTools;
 
@@ -15,16 +15,13 @@ namespace DynamicWind.Client.Render;
 /// </summary>
 internal static class VaneTurnRate
 {
-    // Rate coefficient in rad/s at near-calm wind.
-    private static float MinRate => MagicNumbers.Current.Client.Vanes.TurnRateMin;
-    // Rate coefficient in rad/s at full (100%) wind speed, the old fixed rate.
-    private static float MaxRate => MagicNumbers.Current.Client.Vanes.TurnRateMax;
+    private static MagicNumbers.VanesGroup VanesTuning => MagicNumbers.Current.Client.Vanes;
 
     public static float Compute(double windSpeed)
     {
         double frac = windSpeed / WindReference.Speed;
         if (frac < 0) frac = 0; else if (frac > 1) frac = 1;
-        return MinRate + (MaxRate - MinRate) * (float)frac;
+        return VanesTuning.TurnRateMin + (VanesTuning.TurnRateMax - VanesTuning.TurnRateMin) * (float)frac;
     }
 
     /// <summary>Eases <paramref name="currentYaw"/> toward <paramref name="targetYaw"/> at a rate that

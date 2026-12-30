@@ -1,8 +1,8 @@
-// Block entity for the rotorvane: a weathervane whose rotating part carries a 12-bladed spinner.
+// Block entity for the rotorvane. It is a weathervane whose rotating part carries a 12-bladed spinner.
 
-using DynamicWind.Config;
 using System;
 using System.Text;
+using DynamicWind.Config;
 using DynamicWind.Client.Render;
 using DynamicWind.Utils;
 using Vintagestory.API.Client;
@@ -17,40 +17,30 @@ namespace DynamicWind.Blocks;
 /// 12-bladed fan (<c>spinner</c>) in place of the arrow. <see cref="BlockEntityVaneBase"/> bakes the static
 /// post and compass letters (<c>stationary</c>) into the block model, as usual. The spinner and the mast
 /// (<c>rotating</c> without <c>spinner</c>) turn to face the wind, as <see cref="BlockEntityWeathervane"/>
-/// does. The <c>spinner</c> is a separate mesh, so <see cref="RotorvaneRenderer"/> can also spin it about
-/// its own hub axis. Wind speed sets the spin rate, independently of the yaw that points the assembly
-/// downwind.
+/// does.
+///
+/// The <c>spinner</c> is a separate mesh, so <see cref="RotorvaneRenderer"/> can also spin it about its own hub axis.
+/// Wind speed sets the spin rate, independently of the yaw that points the assembly downwind.
 /// </summary>
 public class BlockEntityRotorvane : BlockEntityVaneBase
 {
+    private static MagicNumbers.VanesGroup VanesTuning => MagicNumbers.Current.Client.Vanes;
+
     // The rotating assembly without the spinner. The spinner has its own mesh and its own spin.
-    private static readonly string[] AssemblyElements = { "rotating/topper", "rotating/rod", "rotating/arrow/*" };
-    private static readonly string[] SpinnerElements = { "rotating/spinner/*" };
+    private static readonly string[] ASSEMBLY_ELEMENTS = ["rotating/topper", "rotating/rod", "rotating/arrow/*"];
+    private static readonly string[] SPINNER_ELEMENTS = ["rotating/spinner/*"];
 
     // Element coordinates are relative to the rotationOrigin of the direct parent. Each zero-size locator
-    // starts a new local frame, as in a bone hierarchy. The absolute hub position of the spinner is
-    // therefore its own rotationOrigin ([5.375, 4.15, 0]) plus the rotationOrigin of its parent "rotating"
-    // locator ([8, 8, 8]), which is [13.375, 12.15, 8]. The value is divided by 16 into the 0-1 block space
+    // starts a new local frame, as in a bone hierarchy. The spinner has its own rotationOrigin ([5.375, 4.15, 0]).
+    // Its parent "rotating" locator has one at [8, 8, 8].
+    //
+    // The absolute hub position is the sum, [13.375, 12.15, 8]. The value is divided by 16 into the 0-1 block space
     // of the mesh and renderer matrices. The local origin alone would spin the fan near a block corner.
-    private static readonly Vec3f SpinnerPivot = new(13.375f / 16f, 12.15f / 16f, 8f / 16f);
-
-    // The sound asset targets 100% wind speed at full volume.
-    private static float MaxVolume => MagicNumbers.Current.Client.Vanes.RotorvaneMaxVolume;
-    private static float MinPitch => MagicNumbers.Current.Client.Vanes.RotorvaneMinPitch;
-    private static float MaxPitch => MagicNumbers.Current.Client.Vanes.RotorvaneMaxPitch;
-    private static int SoundUpdateMs => MagicNumbers.Current.Client.Vanes.RotorvaneSoundUpdateMs;
-
-    // This was a DynamicWindConfig setting. It now comes from magicnumbers.json (see MagicNumbers).
-    private static float RotorvaneSpeedMult => MagicNumbers.Current.Client.Vanes.RotorvaneSpeedMult;
-    // The raw wind speed changes noisily from tick to tick, especially in gusts. GetDirectionalMod also
-    // changes, because it depends on the yaw of the swinging assembly. The pitch and the volume therefore
-    // ease toward the target and do not snap, so the whirring sound does not warble.
-    private static float PitchEaseRatePerSecond => MagicNumbers.Current.Client.Vanes.RotorvanePitchEaseRatePerSecond;
-    private static float VolumeEaseRatePerSecond => MagicNumbers.Current.Client.Vanes.RotorvaneVolumeEaseRatePerSecond;
+    private static readonly Vec3f SPINNER_PIVOT = new(13.375f / 16f, 12.15f / 16f, 8f / 16f);
 
     private ILoadedSound? sound;
-    private ICoreClientAPI? capi;
-    private float currentPitch = MinPitch;
+    private ICoreClientAPI? clientApi;
+    private float currentPitch = VanesTuning.RotorvaneMinPitch;
     private float currentVolume;
 
     protected override AssetLocation ShapeLocation => new("dynamicwind", "shapes/block/rotorvane.json");
@@ -62,9 +52,9 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
         base.Initialize(api);
         if (api is ICoreClientAPI capi)
         {
-            this.capi = capi;
+            clientApi = capi;
             StartSound(capi);
-            RegisterGameTickListener(UpdateSound, SoundUpdateMs);
+            RegisterGameTickListener(UpdateSound, VanesTuning.RotorvaneSoundUpdateMs);
             capi.Event.PauseResume += OnPauseResume;
         }
     }
@@ -90,20 +80,24 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
     private void UpdateSound(float dt)
     {
         if (sound == null || sound.IsDisposed) return;
-        if (capi != null && capi.IsGamePaused) return;
+        if (clientApi is { IsGamePaused: true }) return;
 
         SampleWind(out float targetYaw, out double windSpeed);
         double frac = windSpeed / WindReference.Speed;
         if (frac > 1) frac = 1;
 
-        float dtSeconds = SoundUpdateMs / 1000f;
+        float dtSeconds = VanesTuning.RotorvaneSoundUpdateMs / 1000f;
 
-        float targetVolume = (float)(MaxVolume * frac);
-        currentVolume += (targetVolume - currentVolume) * Math.Min(1f, dtSeconds * VolumeEaseRatePerSecond);
+        float targetVolume = (float)(VanesTuning.RotorvaneMaxVolume * frac);
+        currentVolume += (targetVolume - currentVolume) * Math.Min(1f,
+            dtSeconds * VanesTuning.RotorvaneVolumeEaseRatePerSecond);
         sound.SetVolume(currentVolume);
 
-        float targetPitch = (float)(MinPitch + (MaxPitch - MinPitch) * frac) * Math.Abs(GetDirectionalMod(targetYaw));
-        currentPitch += (targetPitch - currentPitch) * Math.Min(1f, dtSeconds * PitchEaseRatePerSecond);
+        float targetPitch = (float)(VanesTuning.RotorvaneMinPitch
+            + (VanesTuning.RotorvaneMaxPitch - VanesTuning.RotorvaneMinPitch) * frac)
+            * Math.Abs(GetDirectionalMod(targetYaw));
+        currentPitch += (targetPitch - currentPitch) * Math.Min(1f,
+            dtSeconds * VanesTuning.RotorvanePitchEaseRatePerSecond);
         sound.SetPitch(currentPitch);
     }
 
@@ -121,7 +115,7 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
 
     private void StopSound()
     {
-        if (capi != null) capi.Event.PauseResume -= OnPauseResume;
+        if (clientApi != null) clientApi.Event.PauseResume -= OnPauseResume;
         if (sound == null) return;
         sound.Stop();
         sound.Dispose();
@@ -134,12 +128,12 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
 
     protected override IRenderer CreateRenderer(ICoreClientAPI capi, Shape shape, ITexPositionSource tex)
     {
-        capi.Tesselator.TesselateShape("rotorvane-assembly", shape, out MeshData assemblyMesh, tex, null, 0, 0, 0, null, AssemblyElements);
-        capi.Tesselator.TesselateShape("rotorvane-spinner", shape, out MeshData spinnerMesh, tex, null, 0, 0, 0, null, SpinnerElements);
+        capi.Tesselator.TesselateShape("rotorvane-assembly", shape, out MeshData assemblyMesh, tex, null, 0, 0, 0, null, ASSEMBLY_ELEMENTS);
+        capi.Tesselator.TesselateShape("rotorvane-spinner", shape, out MeshData spinnerMesh, tex, null, 0, 0, 0, null, SPINNER_ELEMENTS);
 
-        RotorvaneRenderer renderer = new(capi, this, SpinnerPivot);
-        renderer.SetMeshes(capi.Render.UploadMesh(assemblyMesh), capi.Render.UploadMesh(spinnerMesh));
-        return renderer;
+        RotorvaneRenderer spinnerRenderer = new(capi, this, SPINNER_PIVOT);
+        spinnerRenderer.SetMeshes(capi.Render.UploadMesh(assemblyMesh), capi.Render.UploadMesh(spinnerMesh));
+        return spinnerRenderer;
     }
 
     #endregion
@@ -153,18 +147,18 @@ public class BlockEntityRotorvane : BlockEntityVaneBase
     /// cref="BlockEntityVaneBase.SampleWind"/>.</summary>
     public float GetSpinSpeed(float targetYaw, double windSpeed)
     {
-        float speed = (float)windSpeed * RotorvaneSpeedMult;
+        float speed = (float)windSpeed * VanesTuning.RotorvaneSpeedMult;
         return speed * GetDirectionalMod(targetYaw);
     }
 
     /// <summary>Returns the cosine of the angle between the current eased yaw of the assembly and its target
-    /// yaw. The value is +1 when the assembly faces the wind head-on, 0 when it is perpendicular (stalled),
-    /// and -1 when it still faces the opposite way (it spins backwards). The windmill rotor patch uses the
-    /// same convention. If the wind is calm or occluded, the value is 1 (no change), because the speed is
-    /// already 0.</summary>
+    /// yaw. The value is +1 when the assembly faces the wind head-on and 0 when it is perpendicular (stalled). It is
+    /// -1 when the assembly faces the opposite way and spins backwards. The windmill rotor patch uses the same
+    /// convention. If the wind is calm or occluded, the value is 1 (no change), because the speed is already
+    /// 0.</summary>
     private float GetDirectionalMod(float target)
     {
-        if (renderer is not RotorvaneRenderer rotorRenderer) return 1f;
+        if (Renderer is not RotorvaneRenderer rotorRenderer) return 1f;
         if (float.IsNaN(target)) return 1f;
         return GameMath.Cos(GameMath.AngleRadDistance(rotorRenderer.CurrentYaw, target));
     }

@@ -1,4 +1,4 @@
-// Unit tests for WindField: jetstream direction, cell circulation and pressure.
+// Unit tests for WindField. They cover jetstream direction, cell circulation and pressure.
 
 using System;
 using DynamicWind.PressureSystem;
@@ -9,15 +9,18 @@ namespace DynamicWind.Tests;
 
 public class WindFieldTests
 {
-    private static PressureCell[] SampleCells() => new[]
-    {
-        new PressureCell { X = -4000, Z = 1500, Strength = 1.0f, Radius = 9000f, RadiusMinor = 6500f,
+    private static PressureCell[] SampleCells() =>
+    [
+        new()
+        { X = -4000, Z = 1500, Strength = 1.0f, Radius = 9000f, RadiusMinor = 6500f,
             Orientation = 0.4f, VelX = 400, VelZ = 30, StormLikelihood = 1f },
-        new PressureCell { X = 6000, Z = -3500, Strength = -0.8f, Radius = 12000f, RadiusMinor = 9000f,
+        new()
+        { X = 6000, Z = -3500, Strength = -0.8f, Radius = 12000f, RadiusMinor = 9000f,
             Orientation = -1.1f, VelX = 350, VelZ = -60, StormLikelihood = 1f },
-        new PressureCell { X = 1000, Z = 8000, Strength = 0.6f, Radius = 7000f, RadiusMinor = 7000f,
+        new()
+        { X = 1000, Z = 8000, Strength = 0.6f, Radius = 7000f, RadiusMinor = 7000f,
             Orientation = 2.0f, VelX = 0, VelZ = 120, StormLikelihood = 1f },
-    };
+    ];
 
     private static WindField Make(params PressureCell[] cells)
     {
@@ -161,6 +164,19 @@ public class WindFieldTests
         Assert.Equal(-1.0, f.PolewardZSign(999));
         Assert.Equal(1.0, f.PolewardZSign(1000));
         Assert.Equal(1.0, f.PolewardZSign(5000));
+    }
+
+    [Fact]
+    public void PolewardZSign_AgreesWithTheMidlineLatitudeFallback()
+    {
+        var plain = new WindField { MapCenterZ = 1000 };
+        var wired = new WindField { MapCenterZ = 1000 };
+        wired.LatitudeFunc = wired.MidlineLatitude;
+
+        foreach (double z in new double[] { 0, 500, 990, 1000, 1500, 1990 })
+        {
+            Assert.Equal(plain.PolewardZSign(z), wired.PolewardZSign(z));
+        }
     }
 
     [Fact]

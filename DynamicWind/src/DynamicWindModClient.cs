@@ -1,4 +1,4 @@
-// Client mod system: mirrors the server config and wind field, and applies the client patches and map layers.
+// Client mod system. It mirrors the server config and wind field, and applies the client patches and map layers.
 
 using System;
 using System.Collections.Generic;
@@ -23,7 +23,7 @@ namespace DynamicWind;
 /// </summary>
 public class DynamicWindModClient : DynamicWindModCommon
 {
-    private ICoreClientAPI capi = null!;
+    private ICoreClientAPI? capi; // Null if the client side never started.
     private IClientNetworkChannel ClientChannel => (IClientNetworkChannel)Channel;
     private Harmony? harmony;
     private SailDiagnosticsCommands? sailDiagnostics;
@@ -32,26 +32,18 @@ public class DynamicWindModClient : DynamicWindModCommon
     private volatile TerrainHeightGrid? terrainGrid;
 
     private void OnTerrainGridReceived(TerrainGridPacket packet)
-    {
-        TerrainHeightGrid? grid = TerrainHeightGrid.Decode(packet.OriginTileX, packet.OriginTileZ, packet.Width, packet.Height, packet.Packed);
-        if (grid == null)
-        {
-            Mod.Logger.Warning("[dynamicwind] Ignoring malformed terrain grid packet.");
-            return;
-        }
-        terrainGrid = grid;
-    }
+        => terrainGrid = DecodeGrid(packet, "terrain", TerrainHeightGrid.Decode) ?? terrainGrid;
 
     private void OnClimateGridReceived(ClimateGridPacket packet)
+        => DynamicWindRuntime.ClientClimateGrid =
+            DecodeGrid(packet, "climate", ClimateGrid.Decode) ?? DynamicWindRuntime.ClientClimateGrid;
+
+    private TGrid? DecodeGrid<TGrid>(IGridPacket packet, string kind,
+        Func<int, int, int, int, byte[], TGrid?> decode) where TGrid : GridWindow
     {
-        ClimateGrid? grid = ClimateGrid.Decode(packet.OriginTileX, packet.OriginTileZ, packet.Width, packet.Height,
-            packet.Packed);
-        if (grid == null)
-        {
-            Mod.Logger.Warning("[dynamicwind] Ignoring malformed climate grid packet.");
-            return;
-        }
-        DynamicWindRuntime.ClientClimateGrid = grid;
+        TGrid? grid = decode(packet.OriginTileX, packet.OriginTileZ, packet.Width, packet.Height, packet.Packed);
+        if (grid == null) Mod.Logger.Warning("[dynamicwind] Ignoring malformed {0} grid packet.", kind);
+        return grid;
     }
 
     #region Setup
@@ -82,14 +74,17 @@ public class DynamicWindModClient : DynamicWindModCommon
         catch (Exception e) { Mod.Logger.Warning("[dynamicwind] Failed to store the client config: {0}", e); }
     }
 
+    private void OnLevelFinalize() => SetupWorldGeometry(capi!);
+
     public override void StartClientSide(ICoreClientAPI api)
     {
         capi = api;
+        // ReSharper disable once InconsistentlySynchronizedField
         DynamicWindRuntime.ClientField = Field;
         DynamicWindRuntime.ClientSyncedConfig = Config;
         DynamicWindRuntime.ClientConfig = ClientConfig;
         DynamicWindRuntime.ClientModSystem = this;
-        api.Event.LevelFinalize += () => SetupWorldGeometry(api);
+        api.Event.LevelFinalize += OnLevelFinalize;
 
         SetupTerrainTempFunc(api);
         SetupTerrainHumidityFunc(api);
@@ -99,6 +94,7 @@ public class DynamicWindModClient : DynamicWindModCommon
         // store a 0, so the tile reads its real height when its chunk loads.
         var heightCache = new ThermalCache((x, z, _) => api.World.BlockAccessor.GetRainMapHeightAt((int)x, (int)z),
             tile: 8.0, bucketHours: 1e9, shouldCache: h => h > 0);
+        // ReSharper disable once InconsistentlySynchronizedField
         Field.TerrainHeightFunc = (x, z) =>
         {
             TerrainHeightGrid? grid = terrainGrid;
@@ -113,10 +109,12 @@ public class DynamicWindModClient : DynamicWindModCommon
         // velocity once at spawn, from the GetWindSpeedAt sample of that tick. The velocity does not turn in
         // flight. Under the vanilla due-East wind, the spawn direction always equals the flight direction, so
         // nobody sees the gap. With this mod, the field bearing rotates. Falling rain then keeps its spawn
-        // direction, and snow turns with the wind. WeatherParticleProps.BeginParticle sets ParentVelocity
-        // again for each particle if WindAffectednes > 0. The source is GlobalConstants.CurrentWindSpeedClient,
-        // which comes from GetWindSpeedAt and is already directional. The snow value therefore turns this on
-        // for rain. rainParticle is a public static field, so no Harmony patch is necessary.
+        // direction, and snow turns with the wind.
+        //
+        // WeatherParticleProps.BeginParticle sets ParentVelocity again for each particle if WindAffectednes > 0. The
+        // source is GlobalConstants.CurrentWindSpeedClient, which comes from GetWindSpeedAt and is already
+        // directional. The snow value therefore turns this on for rain. rainParticle is a public static field, so no
+        // Harmony patch is necessary.
         WeatherSimulationParticles.rainParticle.WindAffected = true;
         WeatherSimulationParticles.rainParticle.WindAffectednes = 1f;
 
@@ -171,9 +169,10 @@ public class DynamicWindModClient : DynamicWindModCommon
         // Optional ConfigLib GUI. Register it here and not in StartClientSide. ConfigLib takes a snapshot of
         // its mod list once, when it builds the config window at the config sync on world join. AssetsLoaded is
         // the only phase that runs after the lang assets load and before that snapshot. The setting labels
-        // then get their translations. A later registration, for example in StartClientSide, leaves this mod
-        // off the list. The code is isolated and guarded, so a missing configlib.dll cannot cause a type-load
-        // failure (see DynamicWindConfigLib).
+        // then get their translations.
+        //
+        // A later registration, for example in StartClientSide, leaves this mod off the list. The code is isolated
+        // and guarded, so a missing configlib.dll cannot cause a type-load failure (see DynamicWindConfigLib).
         if (api.ModLoader.IsModEnabled(DynamicWindConfigLib.ConfigLibModId))
         {
             DynamicWindConfigLib.TryRegister(api, Config, ClientConfig, OnConfigEditedLocally, ApplyConfigToField, Mod.Logger);
@@ -194,7 +193,7 @@ public class DynamicWindModClient : DynamicWindModCommon
     /// <summary>Replaces the local shared magic numbers with the copy of the server. The client keeps its own
     /// client section. The client validates the copy too, so a modified server cannot send values that crash
     /// the client.</summary>
-    private void OnMagicNumbersReceived(MagicNumbersPacket packet)
+    private void OnMagicNumbersReceived(MagicNumbersPacket? packet)
     {
         if (packet?.Shared == null) return;
         var warnings = new List<string>();
@@ -207,7 +206,7 @@ public class DynamicWindModClient : DynamicWindModCommon
 
     // Sets SeasonalBiasZ and the cloud drift. ApplyConfigToField sets only other fields, so the order of the
     // config and state packets does not matter.
-    private void OnStateReceived(WindFieldState s)
+    private void OnStateReceived(WindFieldState? s)
     {
         if (s?.Cells == null) return;
         // Cells and AnchorHours must change together. WindAt combines them (elapsed = totalHours - AnchorHours)
@@ -218,15 +217,16 @@ public class DynamicWindModClient : DynamicWindModCommon
             Field.Cells.Clear();
             Field.Cells.AddRange(s.Cells);
             Field.AnchorHours = s.TotalHoursAnchor;
+            Field.SeasonalBiasZ = s.SeasonalBiasZ;
+            // The cloud drift arrives relative to the same anchor as the cells (see
+            // WindFieldSimulation.Snapshot). The client extrapolates it from there, as it extrapolates cell
+            // positions.
+            Field.CloudDriftX = s.DriftX;
+            Field.CloudDriftZ = s.DriftZ;
+            Field.CloudDriftVelX = s.DriftVelX;
+            Field.CloudDriftVelZ = s.DriftVelZ;
+            Field.CloudDriftHours = s.TotalHoursAnchor;
         }
-        Field.SeasonalBiasZ = s.SeasonalBiasZ;
-        // The cloud drift arrives relative to the same anchor as the cells (see WindFieldSimulation.Snapshot).
-        // The client extrapolates it from there, as it extrapolates cell positions.
-        Field.CloudDriftX = s.DriftX;
-        Field.CloudDriftZ = s.DriftZ;
-        Field.CloudDriftVelX = s.DriftVelX;
-        Field.CloudDriftVelZ = s.DriftVelZ;
-        Field.CloudDriftHours = s.TotalHoursAnchor;
     }
 
     /// <summary>
@@ -247,12 +247,13 @@ public class DynamicWindModClient : DynamicWindModCommon
     {
         if (capi != null)
         {
+            capi.Event.LevelFinalize -= OnLevelFinalize;
             capi.Event.OnGetWindSpeed -= OnGetWindSpeed;
             capi.Event.OnGetClimate -= OnGetClimate;
         }
         sailDiagnostics = null;
         if (harmony != null) PatchGuard.Release(harmony.Id);
-        harmony?.UnpatchAll("dynamicwind.client");
+        harmony?.UnpatchAll(harmony.Id);
         DynamicWindRuntime.ClientField = null;
         DynamicWindRuntime.ClientClimateGrid = null;
         DynamicWindRuntime.ClientSyncedConfig = null;

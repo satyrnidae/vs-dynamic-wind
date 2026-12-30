@@ -22,8 +22,10 @@ namespace DynamicWind.Client.MapLayers;
 /// is on screen. Otherwise, the letter moves to the edge of the system ellipse that faces the viewport (see
 /// <see cref="Utils.EllipseGeometry.RadiusToward(double,double,double,double,double)"/>). That edge is the
 /// same boundary that the leading edge arc of a front traces. If the edge is also off screen, the layer
-/// skips the letter. Cell radii are large, so a center is often off the map. The letter must never show a
-/// system farther ahead than its influence reaches. The layer draws the letter behind the front geometry.
+/// skips the letter. Cell radii are large, so a center is often off the map.
+///
+/// The letter must never show a system farther ahead than its influence reaches. The layer draws the letter behind
+/// the front geometry.
 ///
 /// Each system also gets a procedural contour. A near-stationary or occluded system gets one line. A moving
 /// open-wave low gets a warm front that leads its travel direction and a cold front that trails it. The
@@ -42,8 +44,10 @@ namespace DynamicWind.Client.MapLayers;
 /// viewport. Unlike fronts, they include highs. They use the same tint as the wind arrows. The map legend
 /// toggles the layer.
 /// </summary>
-public class FrontMapLayer : DynamicWindWorldMapLayerBase
+public class FrontMapLayer(ICoreAPI api, IWorldMapManager mapSink) : DynamicWindWorldMapLayerBase(api, mapSink)
 {
+    private static MagicNumbers.IsobarsGroup IsobarsTuning => MagicNumbers.Current.Client.Isobars;
+
     #region Constants and Fields
 
     // The on-screen spacing between decorations, and between color changes of the stroke and decorations.
@@ -57,17 +61,6 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     private const float IsobarAlphaStep = 0.04f; // The opacity decrease for each ring outward from the innermost.
     private const float IsobarMinAlpha = 0.12f;
 
-    // The isobar grid covers the whole visible viewport. The overlap fallback for front lines uses a small local
-    // grid instead (see FrontComputer.BuildFrontLineViaOverlap). Isobars must cover possibly huge, mostly
-    // empty areas at a low cost. The grid coarsens like the grid of DopplerRadarMapLayer. It has a fixed base
-    // step, doubled whenever the visible area would exceed the cell budget, so resolution drops at far zoom.
-    private static double IsobarGridBaseStep => MagicNumbers.Current.Client.Isobars.GridBaseStep;
-    private static int IsobarGridMaxCells => MagicNumbers.Current.Client.Isobars.GridMaxCells;
-    // The isobar step is a fixed absolute pressure value, as on a real chart (see the remarks below).
-    private static double IsobarStep => MagicNumbers.Current.Client.Isobars.Step;
-    // A safety cap for a cell near maximum strength.
-    private static int IsobarMaxRings => MagicNumbers.Current.Client.Isobars.MaxRings;
-
     private DynamicWindClientConfig? cfg;
     private ICoreClientAPI? capi;
     private MeshRef? quad;
@@ -76,32 +69,27 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     private int texWhite, texHigh, texLow;
     private readonly Matrixf mvMat = new();
 
-    private readonly List<FrontMarker> markers = new();
-    private readonly List<FrontLine> lines = new();
-    private readonly List<IsobarSegment> isobarSegments = new();
-    private readonly List<LineScratch> scratch = new();
+    private readonly List<FrontMarker> markers = [];
+    private readonly List<FrontLine> lines = [];
+    private readonly List<IsobarSegment> isobarSegments = [];
+    private readonly List<LineScratch> scratch = [];
 
     /// <summary>One marching squares segment of a constant pressure contour (see <see cref="ComputeIsobars"/>).
     /// Unlike front lines, isobars need no arc length order, because no decorations sit along them. The layer
     /// therefore draws the raw, unchained segments directly.</summary>
-    private readonly struct IsobarSegment
+    private readonly struct IsobarSegment(Vec2d a, Vec2d b, bool isLow, int ringIndex)
     {
-        public readonly Vec2d A, B;
-        public readonly bool IsLow;
-        public readonly int RingIndex; // 0 is the innermost ring (highest |pressure|) of the source cell.
-
-        public IsobarSegment(Vec2d a, Vec2d b, bool isLow, int ringIndex)
-        {
-            A = a; B = b; IsLow = isLow; RingIndex = ringIndex;
-        }
+        public readonly Vec2d A = a, B = b;
+        public readonly bool IsLow = isLow;
+        public readonly int RingIndex = ringIndex; // 0 is the innermost ring (highest |pressure|) of the source cell.
     }
 
     private sealed class LineScratch
     {
-        public float[] Sxs = Array.Empty<float>();
-        public float[] Sys = Array.Empty<float>();
-        public float[] Fas = Array.Empty<float>();
-        public double[] CumulativePx = Array.Empty<double>();
+        public float[] Sxs = [];
+        public float[] Sys = [];
+        public float[] Fas = [];
+        public double[] CumulativePx = [];
 
         public void EnsureCapacity(int n)
         {
@@ -114,10 +102,7 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     }
 
     #endregion
-
     #region Lifecycle
-
-    public FrontMapLayer(ICoreAPI api, IWorldMapManager mapSink) : base(api, mapSink) { }
 
     public override string Title => Lang.Get("game:maplayer-dynamicwindfronts");
     public override string LayerGroupCode => "dynamicwindfronts";
@@ -192,93 +177,36 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
 
     #region Rendering
 
+    /// <summary>The map element and the world area that it shows.</summary>
+    private readonly record struct MapView(ElementBounds Bounds, Cuboidd Blocks)
+    {
+        /// <summary>Returns true if a screen point is on the map element or close to it. The tolerance is the
+        /// same as in ToScreen.</summary>
+        public bool Contains(double sx, double sy)
+        {
+            double fx = (sx - Bounds.renderX) / Bounds.InnerWidth, fy = (sy - Bounds.renderY) / Bounds.InnerHeight;
+            return fx is >= -0.05 and <= 1.05 && fy is >= -0.05 and <= 1.05;
+        }
+    }
+
     public override void Render(GuiElementMap mapElem, float dt)
     {
         if (!Active || capi == null || quad == null || triMesh == null || semiMesh == null) return;
         if (IsMinimap(mapElem)) return; // World map only.
-
-        WindField? field = DynamicWindRuntime.ClientField;
-        if (field == null) return;
+        if (DynamicWindRuntime.ClientField == null) return;
 
         TickResample(dt, mapElem);
 
-        ElementBounds b = mapElem.Bounds;
-        Cuboidd vb = mapElem.CurrentBlockViewBounds;
-        double spanX = vb.X2 - vb.X1, spanZ = vb.Z2 - vb.Z1;
+        var view = new MapView(mapElem.Bounds, mapElem.CurrentBlockViewBounds);
+        double spanX = view.Blocks.X2 - view.Blocks.X1, spanZ = view.Blocks.Z2 - view.Blocks.Z1;
         if (spanX < 1e-6 || spanZ < 1e-6) return;
-        double scaleX = b.InnerWidth / spanX;  // Pixels per block.
+        double scaleX = view.Bounds.InnerWidth / spanX;  // Pixels per block.
 
         IShaderProgram shader = BindStandardShader(capi, texWhite);
 
-        // Isobars. The layer draws them first, at the back, as faint background context. They never compete
-        // with the front lines, markers and decorations drawn after them. Each entry is one raw marching
-        // squares segment (see ComputeIsobars). Isobars need no chaining or order, because no decorations
-        // sit along their arc length, unlike front lines.
-        for (int si = 0; si < isobarSegments.Count; si++)
-        {
-            IsobarSegment seg = isobarSegments[si];
-            ToScreen(b, vb, seg.A.X, seg.A.Y, out float sx0, out float sy0); // Off-screen coordinates stay valid.
-            ToScreen(b, vb, seg.B.X, seg.B.Y, out float sx1, out float sy1);
-
-            float fx0 = (float)((sx0 - b.renderX) / b.InnerWidth), fy0 = (float)((sy0 - b.renderY) / b.InnerHeight);
-            float fx1 = (float)((sx1 - b.renderX) / b.InnerWidth), fy1 = (float)((sy1 - b.renderY) / b.InnerHeight);
-            bool onscreen = (fx0 >= -0.05f && fx0 <= 1.05f && fy0 >= -0.05f && fy0 <= 1.05f)
-                || (fx1 >= -0.05f && fx1 <= 1.05f && fy1 >= -0.05f && fy1 <= 1.05f);
-            if (!onscreen) continue;
-
-            double dxp = sx1 - sx0, dyp = sy1 - sy0;
-            double segLenPx = Math.Sqrt(dxp * dxp + dyp * dyp);
-            if (segLenPx < 1e-6) continue;
-
-            Vec4f baseColor = seg.IsLow ? FrontColors.WarmCrimson : FrontColors.ColdBlue;
-            float alpha = Math.Max(IsobarMinAlpha, IsobarBaseAlpha - seg.RingIndex * IsobarAlphaStep);
-            shader.Uniform("rgbaIn", new Vec4f(baseColor.R, baseColor.G, baseColor.B, alpha));
-
-            float msx = (float)((sx0 + sx1) * 0.5), msy = (float)((sy0 + sy1) * 0.5);
-            float tanAngle = (float)Math.Atan2(dyp, dxp);
-            mvMat.Set(capi.Render.CurrentModelviewMatrix)
-                .Translate(msx, msy, 60.5f)
-                .RotateZ(tanAngle)
-                .Scale((float)(segLenPx * 0.5), IsobarLineWidthPx * 0.5f, 0f);
-            shader.UniformMatrix("modelViewMatrix", mvMat.Values);
-            capi.Render.RenderMesh(quad);
-        }
-
-        // H and L letters, drawn behind the front lines and decorations below. Cell radii are large enough to
-        // often put the true center of a system off the map. An off-screen marker then moves to the elliptical
-        // edge of the system toward the viewport. That is the same boundary that the leading edge arc of a
-        // front traces (FrontComputer.BuildLeadingEdgeArc), not an arbitrary on-screen position. The icon must
-        // never show a system farther ahead than its real influence reaches. If that edge is also off screen,
-        // the layer skips the marker. The markers draw first, under the front geometry, so this fallback
-        // position does not cover the pips and strokes that it labels.
-        shader.Uniform("rgbaIn", White);
-        float mHalf = MarkerPx * 0.5f;
-        for (int mi = 0; mi < markers.Count; mi++)
-        {
-            FrontMarker m = markers[mi];
-            bool onscreen = ToScreen(b, vb, m.X, m.Z, out float sx, out float sy);
-            if (!onscreen)
-            {
-                double vcx = (vb.X1 + vb.X2) * 0.5, vcz = (vb.Z1 + vb.Z2) * 0.5;
-                double dx = vcx - m.X, dz = vcz - m.Z;
-                double dist = Math.Sqrt(dx * dx + dz * dz);
-                if (dist < 1e-6) continue;
-                double edgeR = EllipseGeometry.RadiusToward(m.Radius, m.RadiusMinor, m.Orientation, dx, dz);
-                // Never step past the viewport center. Cell radii (15k-30k blocks) often exceed the distance to
-                // the center. A step with no clamp would put the marker on the opposite side of the map from
-                // the system, so the storm would seem to approach from the wrong direction.
-                if (edgeR > dist) edgeR = dist;
-                double ex = m.X + dx / dist * edgeR, ez = m.Z + dz / dist * edgeR;
-                if (!ToScreen(b, vb, ex, ez, out sx, out sy)) continue; // The edge of the system is still off screen.
-            }
-            shader.BindTexture2D("tex2d", m.IsHigh ? texHigh : texLow, 0);
-            mvMat.Set(capi.Render.CurrentModelviewMatrix)
-                .Translate(sx, sy, 60f)
-                .Scale(mHalf, mHalf, 0f);
-            shader.UniformMatrix("modelViewMatrix", mvMat.Values);
-            capi.Render.RenderMesh(quad);
-        }
-        shader.BindTexture2D("tex2d", texWhite, 0); // Restore the texture for the stroke and decoration passes below.
+        // The layer draws the isobars first, then the markers, then the fronts. Each pass covers the one before.
+        DrawIsobars(shader, view);
+        DrawMarkers(shader, view);
 
         // Fronts. Every front is an open curve along the elliptical edge of its low (see FrontComputer). A moving
         // low has a warm front that leads its travel and a cold front that trails it. A stationary front faces
@@ -286,119 +214,196 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
         // gives the geometry (deterministic, cells only). This layer only decides how to draw it.
         for (int li = 0; li < lines.Count; li++)
         {
-            FrontLine f = lines[li];
-            if (f.Points.Length == 0) continue;
-
-            double curveLen = FrontComputer.CurveLength(f);
-            if (curveLen < 1e-3) continue;
-            double lenPx = curveLen * scaleX;
-
-            // Walk the curve in fine steps from world space to screen space. The polyline then stays smooth at
-            // any zoom. The decorations (pass B) also land at even on-screen arc length spacing, independent of
-            // the spacing of the control points. The control points are purely elliptical with no wobble (see
-            // FrontComputer.BuildLeadingEdgeArc). The stroke pass draws directly between these fine samples, so
-            // it always follows the true curve.
-            int nFine = (int)Math.Clamp(Math.Ceiling(lenPx / (TilePx * 0.5)), 32, 3000);
-
             while (scratch.Count <= li) scratch.Add(new LineScratch());
-            LineScratch sc = scratch[li];
-            sc.EnsureCapacity(nFine + 1);
-            float[] sxs = sc.Sxs, sys = sc.Sys, fas = sc.Fas;
-            double[] cumPx = sc.CumulativePx;
-            for (int j = 0; j <= nFine; j++)
+            DrawFront(shader, view, scaleX, lines[li], scratch[li]);
+        }
+    }
+
+    /// <summary>Draws one mesh at a screen position, with a rotation and a scale.</summary>
+    private void DrawMesh(IShaderProgram shader, MeshRef mesh, float x, float y, float z, float angle,
+        float scaleX, float scaleY)
+    {
+        mvMat.Set(capi!.Render.CurrentModelviewMatrix)
+            .Translate(x, y, z)
+            .RotateZ(angle)
+            .Scale(scaleX, scaleY, 0f);
+        shader.UniformMatrix("modelViewMatrix", mvMat.Values);
+        capi.Render.RenderMesh(mesh);
+    }
+
+    /// <summary>Draws a straight stroke between two screen points. Does nothing if the stroke has no length or
+    /// if both ends are off the map.</summary>
+    private void DrawStroke(IShaderProgram shader, MapView view, float x0, float y0, float x1, float y1, float z,
+        float widthPx, Vec4f color)
+    {
+        if (!view.Contains(x0, y0) && !view.Contains(x1, y1)) return;
+
+        double dx = x1 - x0, dy = y1 - y0;
+        double lengthPx = Math.Sqrt(dx * dx + dy * dy);
+        if (lengthPx < 1e-6) return;
+
+        shader.Uniform("rgbaIn", color);
+        DrawMesh(shader, quad!, (float)((x0 + x1) * 0.5), (float)((y0 + y1) * 0.5), z, (float)Math.Atan2(dy, dx),
+            (float)(lengthPx * 0.5), widthPx * 0.5f);
+    }
+
+    // Isobars are faint background context. They never compete with the front lines, markers and decorations
+    // drawn after them. Each entry is one raw marching squares segment (see ComputeIsobars). Isobars need no
+    // chaining or order, because no decorations sit along their arc length, unlike front lines.
+    private void DrawIsobars(IShaderProgram shader, MapView view)
+    {
+        foreach (IsobarSegment seg in isobarSegments)
+        {
+            // Off-screen coordinates stay valid.
+            ToScreen(view.Bounds, view.Blocks, seg.A.X, seg.A.Y, out float sx0, out float sy0);
+            ToScreen(view.Bounds, view.Blocks, seg.B.X, seg.B.Y, out float sx1, out float sy1);
+
+            Vec4f baseColor = seg.IsLow ? FrontColors.WarmCrimson : FrontColors.ColdBlue;
+            float alpha = Math.Max(IsobarMinAlpha, IsobarBaseAlpha - seg.RingIndex * IsobarAlphaStep);
+            DrawStroke(shader, view, sx0, sy0, sx1, sy1, 60.5f, IsobarLineWidthPx,
+                new Vec4f(baseColor.R, baseColor.G, baseColor.B, alpha));
+        }
+    }
+
+    // H and L letters, drawn behind the front lines and decorations below. Cell radii are large enough to
+    // often put the true center of a system off the map. An off-screen marker then moves to the elliptical
+    // edge of the system toward the viewport. That is the same boundary that the leading edge arc of a
+    // front traces (FrontComputer.BuildLeadingEdgeArc), not an arbitrary on-screen position. The icon must
+    // never show a system farther ahead than its real influence reaches.
+    //
+    // If that edge is also off screen, the layer skips the marker. The markers draw first, under the front
+    // geometry, so this fallback position does not cover the pips and strokes that it labels.
+    private void DrawMarkers(IShaderProgram shader, MapView view)
+    {
+        shader.Uniform("rgbaIn", WHITE);
+        float mHalf = MarkerPx * 0.5f;
+        foreach (var m in markers)
+        {
+            bool onscreen = ToScreen(view.Bounds, view.Blocks, m.X, m.Z, out float sx, out float sy);
+            if (!onscreen)
             {
-                double t = (double)j / nFine;
-                FrontComputer.SampleAt(f, t, out double wx, out double wz, out double fa);
-                fas[j] = (float)fa;
-                // Ignore the visibility flag. Off-screen coordinates stay valid.
-                ToScreen(b, vb, wx, wz, out sxs[j], out sys[j]);
-                if (j > 0)
-                {
-                    double dx = sxs[j] - sxs[j - 1], dy = sys[j] - sys[j - 1];
-                    cumPx[j] = cumPx[j - 1] + Math.Sqrt(dx * dx + dy * dy);
-                }
+                double vcx = (view.Blocks.X1 + view.Blocks.X2) * 0.5, vcz = (view.Blocks.Z1 + view.Blocks.Z2) * 0.5;
+                double dx = vcx - m.X, dz = vcz - m.Z;
+                double dist = Math.Sqrt(dx * dx + dz * dz);
+                if (dist < 1e-6) continue;
+                double edgeR = EllipseGeometry.RadiusToward(m.Radius, m.RadiusMinor, m.Orientation, dx, dz);
+                // Never step past the viewport center. Cell radii (15k-30k blocks) often exceed the distance to
+                // the center. A step with no clamp would put the marker on the opposite side of the map from the
+                // system. The storm would then seem to approach from the wrong direction.
+                if (edgeR > dist) edgeR = dist;
+                double ex = m.X + dx / dist * edgeR, ez = m.Z + dz / dist * edgeR;
+                // Skip the marker if the edge of the system is still off screen.
+                if (!ToScreen(view.Bounds, view.Blocks, ex, ez, out sx, out sy)) continue;
             }
-            double totalLenPx = cumPx[nFine];
-            if (totalLenPx < 1e-3) continue;
+            shader.BindTexture2D("tex2d", m.IsHigh ? texHigh : texLow, 0);
+            DrawMesh(shader, quad!, sx, sy, 60f, 0f, mHalf, mHalf);
+        }
+        shader.BindTexture2D("tex2d", texWhite, 0); // Restore the texture for the stroke and decoration passes below.
+    }
 
-            int nT = (int)Math.Clamp(Math.Ceiling(totalLenPx / TilePx), 4, 3000);
-            double step = totalLenPx / nT;
+    private void DrawFront(IShaderProgram shader, MapView view, double scaleX, in FrontLine f, LineScratch sc)
+    {
+        if (f.Points.Length == 0) return;
+        double curveLen = FrontComputer.CurveLength(f);
+        if (curveLen < 1e-3) return;
 
-            // Pass A: continuous stroke. One thin quad bridges each true fine segment exactly, so the line
-            // always follows the curve, at every bend.
-            for (int j = 0; j < nFine; j++)
+        int nFine = ProjectCurve(view, f, curveLen * scaleX, sc);
+        double totalLenPx = sc.CumulativePx[nFine];
+        if (totalLenPx < 1e-3) return;
+
+        int tileCount = (int)Math.Clamp(Math.Ceiling(totalLenPx / TilePx), 4, 3000);
+        double step = totalLenPx / tileCount;
+        DrawFrontStroke(shader, view, f.Type, sc, nFine, step, tileCount);
+        DrawFrontDecorations(shader, view, f.Type, sc, nFine, step, tileCount);
+    }
+
+    /// <summary>Writes the screen points, the facing angles and the arc lengths of a curve into
+    /// <paramref name="sc"/>. Returns the index of the last point.</summary>
+    private int ProjectCurve(MapView view, in FrontLine f, double lenPx, LineScratch sc)
+    {
+        // Walk the curve in fine steps from world space to screen space. The polyline then stays smooth at
+        // any zoom. The decorations (pass B) also land at even on-screen arc length spacing, independent of
+        // the spacing of the control points. The control points are purely elliptical with no wobble (see
+        // FrontComputer.BuildLeadingEdgeArc). The stroke pass draws directly between these fine samples, so
+        // it always follows the true curve.
+        int nFine = (int)Math.Clamp(Math.Ceiling(lenPx / (TilePx * 0.5)), 32, 3000);
+
+        sc.EnsureCapacity(nFine + 1);
+        float[] sxs = sc.Sxs, sys = sc.Sys, fas = sc.Fas;
+        double[] cumPx = sc.CumulativePx;
+        for (int j = 0; j <= nFine; j++)
+        {
+            double t = (double)j / nFine;
+            FrontComputer.SampleAt(f, t, out double wx, out double wz, out double fa);
+            fas[j] = (float)fa;
+            // Ignore the visibility flag. Off-screen coordinates stay valid.
+            ToScreen(view.Bounds, view.Blocks, wx, wz, out sxs[j], out sys[j]);
+            if (j > 0)
             {
-                double dxp = sxs[j + 1] - sxs[j], dyp = sys[j + 1] - sys[j];
-                double segLenPx = Math.Sqrt(dxp * dxp + dyp * dyp);
-                if (segLenPx < 1e-6) continue;
-
-                double fx0 = (sxs[j] - b.renderX) / b.InnerWidth, fy0 = (sys[j] - b.renderY) / b.InnerHeight;
-                double fx1 = (sxs[j + 1] - b.renderX) / b.InnerWidth, fy1 = (sys[j + 1] - b.renderY) / b.InnerHeight;
-                bool onscreen = (fx0 >= -0.05 && fx0 <= 1.05 && fy0 >= -0.05 && fy0 <= 1.05)
-                    || (fx1 >= -0.05 && fx1 <= 1.05 && fy1 >= -0.05 && fy1 <= 1.05);
-                if (!onscreen) continue;
-
-                double midDist = (cumPx[j] + cumPx[j + 1]) * 0.5;
-                int tileIdx = (int)Math.Clamp(midDist / step, 0, nT - 1);
-                GetFrontStyle(f.Type, tileIdx, out Vec4f segColor, out _);
-
-                float msx = (float)((sxs[j] + sxs[j + 1]) * 0.5);
-                float msy = (float)((sys[j] + sys[j + 1]) * 0.5);
-                float tanAngle = (float)Math.Atan2(dyp, dxp);
-
-                shader.Uniform("rgbaIn", segColor);
-                mvMat.Set(capi.Render.CurrentModelviewMatrix)
-                    .Translate(msx, msy, 61.5f)
-                    .RotateZ(tanAngle)
-                    .Scale((float)(segLenPx * 0.5), LineWidthPx * 0.5f, 0f);
-                shader.UniformMatrix("modelViewMatrix", mvMat.Values);
-                capi.Render.RenderMesh(quad);
+                double dx = sxs[j] - sxs[j - 1], dy = sys[j] - sys[j - 1];
+                cumPx[j] = cumPx[j - 1] + Math.Sqrt(dx * dx + dy * dy);
             }
+        }
+        return nFine;
+    }
 
-            // Pass B: periodic decorations (triangle and half-disc pips) evenly spaced by on-screen arc length.
-            // Each pip is exactly perpendicular to the on-screen line at its own midpoint. The angle comes
-            // directly from the screen-space tangent of that segment, the same source as the stroke of pass A.
-            // An interpolation between the facing angles of the two nearest fine samples could drift away
-            // from 90 deg where the curve bends between them. Of the two perpendiculars of the tangent, the
-            // pass takes the one closer to the interpolated FrontComputer.ChooseFacing direction. This keeps
-            // the correct outward or travel direction. For a full loop, that is outward. For an open warm or
-            // cold curve, it is the perpendicular that best matches the travel direction of the low.
-            int seg = 0;
-            for (int i = 0; i < nT; i++)
-            {
-                double targetDist = (i + 0.5) * step;
-                while (seg < nFine - 1 && cumPx[seg + 1] < targetDist) seg++;
-                double segLen = cumPx[seg + 1] - cumPx[seg];
-                double segT = segLen > 1e-9 ? (targetDist - cumPx[seg]) / segLen : 0;
-                float sx = (float)(sxs[seg] + (sxs[seg + 1] - sxs[seg]) * segT);
-                float sy = (float)(sys[seg] + (sys[seg + 1] - sys[seg]) * segT);
+    // Pass A: continuous stroke. One thin quad bridges each true fine segment exactly, so the line always
+    // follows the curve, at every bend.
+    private void DrawFrontStroke(IShaderProgram shader, MapView view, FrontType type, LineScratch sc, int nFine,
+        double step, int tileCount)
+    {
+        float[] sxs = sc.Sxs, sys = sc.Sys;
+        double[] cumPx = sc.CumulativePx;
+        for (int j = 0; j < nFine; j++)
+        {
+            double midDist = (cumPx[j] + cumPx[j + 1]) * 0.5;
+            int tileIndex = (int)Math.Clamp(midDist / step, 0, tileCount - 1);
+            GetFrontStyle(type, tileIndex, out Vec4f color, out _);
+            DrawStroke(shader, view, sxs[j], sys[j], sxs[j + 1], sys[j + 1], 61.5f, LineWidthPx, color);
+        }
+    }
 
-                // Cull tiles far outside the visible map element, with the same tolerance as ToScreen.
-                float fx = (float)((sx - b.renderX) / b.InnerWidth);
-                float fy = (float)((sy - b.renderY) / b.InnerHeight);
-                if (fx < -0.05f || fx > 1.05f || fy < -0.05f || fy > 1.05f) continue;
+    // Pass B: periodic decorations (triangle and half-disc pips) evenly spaced by on-screen arc length.
+    // Each pip is exactly perpendicular to the on-screen line at its own midpoint. The angle comes
+    // directly from the screen-space tangent of that segment, the same source as the stroke of pass A.
+    // An interpolation between the facing angles of the two nearest fine samples could drift away
+    // from 90 deg where the curve bends between them. Of the two perpendiculars of the tangent, the
+    // pass takes the one closer to the interpolated FrontComputer.ChooseFacing direction.
+    //
+    // This keeps the correct outward or travel direction. For a full loop, that is outward. For an open warm
+    // or cold curve, it is the perpendicular that best matches the travel direction of the low.
+    private void DrawFrontDecorations(IShaderProgram shader, MapView view, FrontType type, LineScratch sc, int nFine,
+        double step, int tileCount)
+    {
+        float[] sxs = sc.Sxs, sys = sc.Sys, fas = sc.Fas;
+        double[] cumPx = sc.CumulativePx;
+        int seg = 0;
+        for (int i = 0; i < tileCount; i++)
+        {
+            double targetDist = (i + 0.5) * step;
+            while (seg < nFine - 1 && cumPx[seg + 1] < targetDist) seg++;
+            double segLen = cumPx[seg + 1] - cumPx[seg];
+            double segT = segLen > 1e-9 ? (targetDist - cumPx[seg]) / segLen : 0;
+            float sx = (float)(sxs[seg] + (sxs[seg + 1] - sxs[seg]) * segT);
+            float sy = (float)(sys[seg] + (sys[seg + 1] - sys[seg]) * segT);
 
-                float screenTangentAngle = (float)Math.Atan2(sys[seg + 1] - sys[seg], sxs[seg + 1] - sxs[seg]);
-                float perp1 = screenTangentAngle + GameMath.PIHALF;
-                float perp2 = screenTangentAngle - GameMath.PIHALF;
-                float facingRef = AngleMath.AngleLerp(fas[seg], fas[seg + 1], (float)segT);
-                float angle = Math.Abs(GameMath.AngleRadDistance(perp1, facingRef)) <= Math.Abs(GameMath.AngleRadDistance(perp2, facingRef))
-                    ? perp1 : perp2;
+            if (!view.Contains(sx, sy)) continue; // Cull tiles far outside the visible map element.
 
-                GetFrontStyle(f.Type, i, out Vec4f symColor, out bool useSemicircle);
-                shader.Uniform("rgbaIn", symColor);
-                // The triangle extends farther than its width. An anisotropic scale looks correct for a
-                // pointed pip. The half-disc must stay round, so it gets a uniform radius. An anisotropic scale
-                // stretched it into an oblong lens along the travel direction.
-                float symScaleX = useSemicircle ? SymbolWidthPx * 0.5f : SymbolLengthPx;
-                float symScaleY = SymbolWidthPx * 0.5f;
-                mvMat.Set(capi.Render.CurrentModelviewMatrix)
-                    .Translate(sx, sy, 62f)
-                    .RotateZ(angle)
-                    .Scale(symScaleX, symScaleY, 0f);
-                shader.UniformMatrix("modelViewMatrix", mvMat.Values);
-                capi.Render.RenderMesh(useSemicircle ? semiMesh : triMesh);
-            }
+            float screenTangentAngle = (float)Math.Atan2(sys[seg + 1] - sys[seg], sxs[seg + 1] - sxs[seg]);
+            float perp1 = screenTangentAngle + GameMath.PIHALF;
+            float perp2 = screenTangentAngle - GameMath.PIHALF;
+            float facingRef = AngleMath.AngleLerp(fas[seg], fas[seg + 1], (float)segT);
+            float angle = Math.Abs(GameMath.AngleRadDistance(perp1, facingRef))
+                <= Math.Abs(GameMath.AngleRadDistance(perp2, facingRef)) ? perp1 : perp2;
+
+            GetFrontStyle(type, i, out Vec4f symColor, out bool useSemicircle);
+            shader.Uniform("rgbaIn", symColor);
+            // The triangle extends farther than its width. An anisotropic scale looks correct for a
+            // pointed pip. The half-disc must stay round, so it gets a uniform radius. An anisotropic scale
+            // stretched it into an oblong lens along the travel direction.
+            float symScaleX = useSemicircle ? SymbolWidthPx * 0.5f : SymbolLengthPx;
+            float symScaleY = SymbolWidthPx * 0.5f;
+            DrawMesh(shader, useSemicircle ? semiMesh! : triMesh!, sx, sy, 62f, angle, symScaleX, symScaleY);
         }
     }
 
@@ -420,10 +425,11 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
     /// It uses the real combined field (<see cref="WindField.CellPressureAt(double,double,double)"/>), cells
     /// only, as the front lines do. It always uses marching squares. Front lines use it only when cells
     /// overlap (see FrontComputer.BuildFrontLine). Isobars show the whole field, and no single-cell analytic
-    /// shortcut exists for them. As on a real chart, the pressure step is a fixed absolute value
-    /// (<see cref="IsobarStep"/>). A weak system shows one or two wide rings, and a strong one shows many
-    /// tight rings. That density difference is a feature. Do not normalize it. The grid coarsens like the
-    /// grid of DopplerRadarMapLayer, so it stays cheap at any zoom.
+    /// shortcut exists for them.
+    ///
+    /// As on a real chart, the pressure step is a fixed absolute value (<c>Step</c>). A weak system
+    /// shows one or two wide rings, and a strong one shows many tight rings. That density difference is a feature. Do
+    /// not normalize it. The grid coarsens like the grid of DopplerRadarMapLayer, so it stays cheap at any zoom.
     /// </summary>
     private void ComputeIsobars(WindField field, Cuboidd vb, double totalHours)
     {
@@ -432,18 +438,18 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
         double spanX = vb.X2 - vb.X1, spanZ = vb.Z2 - vb.Z1;
         if (spanX < 1e-6 || spanZ < 1e-6) return;
 
-        // Cheap pre-check only. It gives an upper bound for the summed field (|sum| <= sum of |Strength|),
-        // so it never rejects a viewport that has a contour level in it. The sampled field limits the ring
-        // loop below. Overlapping cells of the same sign sum well past the |Strength| of any single cell,
-        // and the innermost rings are in exactly that merged core.
+        // Cheap pre-check only. It gives an upper bound for the summed field (|sum| <= sum of |Strength|). It
+        // therefore never rejects a viewport that has a contour level in it. The sampled field limits the ring loop
+        // below. Overlapping cells of the same sign sum well past the |Strength| of any single cell, and the
+        // innermost rings are in exactly that merged core.
         double strengthSum = 0;
         lock (field.CellsLock)
         {
             foreach (PressureCell c in field.Cells) strengthSum += Math.Abs(c.Strength);
         }
-        if (strengthSum < IsobarStep) return; // Nothing is strong enough to contour.
+        if (strengthSum < IsobarsTuning.Step) return; // Nothing is strong enough to contour.
 
-        double step = CoarsenStep(IsobarGridBaseStep, spanX, spanZ, IsobarGridMaxCells);
+        double step = CoarsenStep(IsobarsTuning.GridBaseStep, spanX, spanZ, IsobarsTuning.GridMaxCells);
 
         double originX = vb.X1, originZ = vb.Z1;
         int nx = (int)Math.Ceiling(spanX / step) + 2;
@@ -463,11 +469,11 @@ public class FrontMapLayer : DynamicWindWorldMapLayerBase
         // RingIndex as "0 = innermost". The code therefore counts the rings first and emits the inverted index.
         // Otherwise the tight, intense core would render faintest and the weak outer fringe boldest.
         int ringCount = 0;
-        while (ringCount < IsobarMaxRings && (ringCount + 1) * IsobarStep < maxAbsField) ringCount++;
+        while (ringCount < IsobarsTuning.MaxRings && (ringCount + 1) * IsobarsTuning.Step < maxAbsField) ringCount++;
 
         for (int ring = 0; ring < ringCount; ring++)
         {
-            double levelMag = (ring + 1) * IsobarStep;
+            double levelMag = (ring + 1) * IsobarsTuning.Step;
             int ringIndex = ringCount - 1 - ring;
 
             List<MarchingSquares.Segment> lowSegs = MarchingSquares.Trace(values, nx, nz, originX, originZ, step, levelMag);

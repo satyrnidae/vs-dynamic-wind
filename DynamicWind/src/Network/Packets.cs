@@ -1,8 +1,10 @@
-// Network packets of the mod: wind field state, config update request, terrain and climate grids, magic numbers.
+// Network packets of the mod. They carry the wind field state, config update requests, terrain and climate grids, and
+// magic numbers.
 
 using DynamicWind.Config;
 using DynamicWind.PressureSystem;
 using DynamicWind.WindSystem;
+using DynamicWind.TerrainSystem;
 using ProtoBuf;
 
 namespace DynamicWind.Network;
@@ -13,13 +15,15 @@ namespace DynamicWind.Network;
 /// <see cref="MagicNumbersPacket"/>. Each client builds its local
 /// <see cref="WindField"/> again from this packet and extrapolates cell positions with its own clock.
 /// </summary>
-[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+[ProtoContract]
 public class WindFieldState
 {
-    public PressureCell[] Cells = System.Array.Empty<PressureCell>();
+    // The server saves this class. Each tag number in this file is permanent. Give a new field the next unused
+    // number.
+    [ProtoMember(1, IsRequired = true)] public PressureCell[] Cells = [];
     /// <summary>The seasonal N/S jetstream bias factor in [-1, 1] (see <see
     /// cref="WindField.SeasonalBiasZ"/>).</summary>
-    public double SeasonalBiasZ;
+    [ProtoMember(6, IsRequired = true)] public double SeasonalBiasZ;
     /// <summary>
     /// The accumulated cloud texture drift in blocks at <see cref="TotalHoursAnchor"/>, and its current rate
     /// in blocks per game hour. The client extrapolates the drift between snapshots, as it does for cell
@@ -27,15 +31,16 @@ public class WindFieldState
     /// The client cannot derive it, because the drift is a time integral of the base flow. The seasonal
     /// tilt of the flow changes over the year. An instantaneous bearing times the total elapsed time would
     /// therefore shear the pattern each time the tilt changes.
-    /// A snapshot from before this feature has no drift fields. Protobuf then leaves them at 0, which means
-    /// no drift and is safe.
+    ///
+    /// A snapshot from before this feature has no drift fields. Protobuf then leaves them at 0, which means no drift
+    /// and is safe.
     /// </summary>
-    public double DriftX;
-    public double DriftZ;
-    public double DriftVelX;
-    public double DriftVelZ;
+    [ProtoMember(4, IsRequired = true)] public double DriftX;
+    [ProtoMember(5, IsRequired = true)] public double DriftZ;
+    [ProtoMember(2, IsRequired = true)] public double DriftVelX;
+    [ProtoMember(3, IsRequired = true)] public double DriftVelZ;
     /// <summary>The server <c>Calendar.TotalHours</c> at the time the server sent this snapshot.</summary>
-    public double TotalHoursAnchor;
+    [ProtoMember(7, IsRequired = true)] public double TotalHoursAnchor;
 }
 
 /// <summary>
@@ -43,38 +48,40 @@ public class WindFieldState
 /// checks the privilege of the sender before it applies the change. For a request with no privilege, the
 /// server sends the current config back to that client at once, which reverts the local edit.
 /// </summary>
-[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+[ProtoContract]
 public class ConfigUpdateRequestPacket
 {
-    public DynamicWindConfig Config = new();
+    [ProtoMember(1, IsRequired = true)] public DynamicWindConfig Config = new();
 }
 
 /// <summary>
 /// Server-to-client terrain height window (see <c>TerrainHeightGrid</c>) for orographic wind where the
 /// client has no loaded chunks. <see cref="Packed"/> is the deflated, delta-coded short grid.
 /// </summary>
-[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
-public class TerrainGridPacket
+[ProtoContract]
+public class TerrainGridPacket : IGridPacket
 {
-    public int OriginTileX;
-    public int OriginTileZ;
-    public int Width;
-    public int Height;
-    public byte[] Packed = System.Array.Empty<byte>();
+    [ProtoMember(2, IsRequired = true)] public int OriginTileX { get; set; }
+    [ProtoMember(3, IsRequired = true)] public int OriginTileZ { get; set; }
+    [ProtoMember(5, IsRequired = true)] public int Width { get; set; }
+    [ProtoMember(1, IsRequired = true)] public int Height { get; set; }
+    [ProtoMember(4, IsRequired = true, OverwriteList = true)]
+    public byte[] Packed { get; set; } = [];
 }
 
 /// <summary>
 /// Server-to-client worldgen climate window (see <c>ClimateGrid</c>) for rain and snow in map regions that the
 /// client did not load.
 /// </summary>
-[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
-public class ClimateGridPacket
+[ProtoContract]
+public class ClimateGridPacket : IGridPacket
 {
-    public int OriginTileX;
-    public int OriginTileZ;
-    public int Width;
-    public int Height;
-    public byte[] Packed = System.Array.Empty<byte>();
+    [ProtoMember(2, IsRequired = true)] public int OriginTileX { get; set; }
+    [ProtoMember(3, IsRequired = true)] public int OriginTileZ { get; set; }
+    [ProtoMember(5, IsRequired = true)] public int Width { get; set; }
+    [ProtoMember(1, IsRequired = true)] public int Height { get; set; }
+    [ProtoMember(4, IsRequired = true, OverwriteList = true)]
+    public byte[] Packed { get; set; } = [];
 }
 
 /// <summary>
@@ -83,8 +90,8 @@ public class ClimateGridPacket
 /// The client validates it and replaces its own shared section. The server and client sections never go
 /// over the network.
 /// </summary>
-[ProtoContract(ImplicitFields = ImplicitFields.AllPublic)]
+[ProtoContract]
 public class MagicNumbersPacket
 {
-    public MagicNumbers.SharedSection Shared = new();
+    [ProtoMember(1, IsRequired = true)] public MagicNumbers.SharedSection Shared = new();
 }

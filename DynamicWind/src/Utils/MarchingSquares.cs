@@ -11,17 +11,17 @@ namespace DynamicWind.Utils;
 /// - <see cref="Client.MapLayers.FrontMapLayer"/> traces isobars over the whole visible viewport.
 /// - <see cref="PressureSystem.FrontComputer"/> traces front lines where the footprints of two cells
 ///   overlap. There, the single-cell analytic ellipse
-///   (<see cref="EllipseGeometry.RadiusToward(PressureCell,double,double)"/>) no longer matches the summed
+///   (<see cref="EllipseGeometry.RadiusToward(PressureSystem.PressureCell,double,double)"/>)
+///   no longer matches the summed
 ///   pressure field.
 /// The class has no game-specific knowledge. The caller supplies the sampled grid and gets raw, unordered
 /// line segments at a target level.
 /// </summary>
 internal static class MarchingSquares
 {
-    public readonly struct Segment
+    public readonly struct Segment(Vec2d a, Vec2d b)
     {
-        public readonly Vec2d A, B;
-        public Segment(Vec2d a, Vec2d b) { A = a; B = b; }
+        public readonly Vec2d A = a, B = b;
     }
 
     /// <summary>
@@ -31,10 +31,11 @@ internal static class MarchingSquares
     /// (<paramref name="originX"/> + i*<paramref name="step"/>, <paramref name="originZ"/> + j*<paramref
     /// name="step"/>).
     /// The method returns disconnected 2-point segments from the standard 16-case table. The average of the
-    /// four corners resolves the two ambiguous diagonal cases (5 and 10). A caller that needs one ordered
-    /// polyline must pass the result through <see cref="ChainSegments"/>. Front lines need this, because they
-    /// place symbols by arc length. A caller that draws each segment as a separate stroke, for example the
-    /// isobars, can use the raw list.
+    /// four corners resolves the two ambiguous diagonal cases (5 and 10).
+    ///
+    /// A caller that needs one ordered polyline must pass the result through <see cref="ChainSegments"/>. Front lines
+    /// need this, because they place symbols by arc length. A caller that draws each segment as a separate stroke,
+    /// for example the isobars, can use the raw list.
     /// </summary>
     public static List<Segment> Trace(float[] values, int nx, int nz, double originX, double originZ, double step, double level)
     {
@@ -125,7 +126,7 @@ internal static class MarchingSquares
                     else if (Near(chain[0], s.B, mergeEps)) { chain.Insert(0, s.A); used[k] = true; extended = true; }
                 }
             }
-            chains.Add(chain.ToArray());
+            chains.Add([.. chain]);
         }
         return chains;
     }

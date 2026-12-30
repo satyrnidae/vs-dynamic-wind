@@ -38,6 +38,7 @@ internal static class FarCloudRainPatch
     }
 
     // In singleplayer, the server readers also run this method. The side check skips them.
+    // ReSharper disable thrice InconsistentNaming
     private static void Postfix(WeatherDataReaderBase __instance, ICoreAPI ___api, WeatherSystemBase ___ws,
         Vec3d pos, bool useArgValues, float lerpRainCloudOverlay)
     {

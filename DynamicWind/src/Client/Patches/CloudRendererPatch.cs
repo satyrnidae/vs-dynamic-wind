@@ -32,15 +32,15 @@ namespace DynamicWind.Client.Patches;
 /// the rain therefore move together. The velocity is global. It does not use the local circulation of a
 /// pressure cell, and it does not change when the player goes indoors.
 ///
-/// Each class has its own guard. If a type, method or field is missing, for example after a game version
-/// renames a renderer, the patch logs the problem and skips that class. The other class still gets the patch.
+/// Each class has its own guard. If a type, method or field is missing, the patch logs the problem and skips that
+/// class. A game version that renames a renderer can cause this. The other class still gets the patch.
 /// </summary>
 internal static class CloudRendererPatch
 {
     private readonly record struct FieldSet(FieldInfo SpeedX, FieldInfo SpeedZ, FieldInfo? TargetX, FieldInfo? TargetZ);
 
     private static ICoreClientAPI capi = null!;
-    private static readonly Dictionary<Type, FieldSet> FieldsByType = new();
+    private static readonly Dictionary<Type, FieldSet> FIELDS_BY_TYPE = new();
 
     public static void Apply(Harmony harmony, ICoreClientAPI api, ILogger logger)
     {
@@ -63,7 +63,7 @@ internal static class CloudRendererPatch
                 logger.Warning("[dynamicwind] Cloud renderer patch target not found on {0}; clouds keep vanilla drift.", rendererType.FullName);
                 return;
             }
-            FieldsByType[rendererType] = new FieldSet(speedX, speedZ, targetX, targetZ);
+            FIELDS_BY_TYPE[rendererType] = new FieldSet(speedX, speedZ, targetX, targetZ);
             harmony.Patch(target, postfix: new HarmonyMethod(typeof(CloudRendererPatch), nameof(Postfix)));
         }
         catch (Exception e)
@@ -72,18 +72,19 @@ internal static class CloudRendererPatch
         }
     }
 
+    // ReSharper disable once InconsistentNaming
     private static void Postfix(object __instance)
     {
         DynamicWindClientConfig? cfg = DynamicWindRuntime.ClientConfig;
         WindField? field = DynamicWindRuntime.ClientField;
         if (cfg == null || field == null || !cfg.CloudsFollowWind) return;
-        if (!FieldsByType.TryGetValue(__instance.GetType(), out FieldSet fields)) return;
+        if (!FIELDS_BY_TYPE.TryGetValue(__instance.GetType(), out FieldSet fields)) return;
 
         IClientWorldAccessor? world = capi.World;
         if (world == null) return;
 
         // No drift means that no server snapshot arrived yet. Vanilla then keeps control.
-        if (field.CloudDriftVelX == 0 && field.CloudDriftVelZ == 0) return;
+        if (field is { CloudDriftVelX: 0, CloudDriftVelZ: 0 }) return;
 
         // Set the live speed for this frame and the easing targets. The vanilla easing on each tick then does not
         // pull the clouds back east.

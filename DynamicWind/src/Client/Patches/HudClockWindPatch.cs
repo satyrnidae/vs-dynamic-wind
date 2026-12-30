@@ -69,6 +69,7 @@ internal static class HudClockWindPatch
         }
     }
 
+    // ReSharper disable once InconsistentNaming
     private static void TickPostfix(object __instance)
     {
         BlockPos? pos = (posProviderField.GetValue(__instance) as Delegate)?.DynamicInvoke() as BlockPos;
@@ -99,7 +100,8 @@ internal static class HudClockWindPatch
         lastCardinal = "(" + WindCompass.GetName(wind.X, wind.Z) + ")";
     }
 
-    private static void WindTextPostfix(ref string __result)
+    // ReSharper disable once InconsistentNaming
+    private static void WindTextPostfix(ref string? __result)
     {
         if (__result == null || lastCardinal == null) return;
         __result = __result + " " + lastCardinal;

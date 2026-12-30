@@ -1,4 +1,4 @@
-// Unit meshes for the front line decorations: triangles for cold fronts and half-discs for warm fronts.
+// Unit meshes for the front line decorations. Cold fronts use triangles and warm fronts use half-discs.
 
 using System;
 using Vintagestory.API.Client;
@@ -17,20 +17,20 @@ public static class ShapeMeshUtil
     public static MeshData GetTriangle()
     {
         var mesh = new MeshData();
-        mesh.SetXyz(new float[]
-        {
+        mesh.SetXyz(
+        [
             0f, -1f, 0f,
             1f, 0f, 0f,
             0f, 1f, 0f
-        });
-        mesh.SetUv(new float[]
-        {
+        ]);
+        mesh.SetUv(
+        [
             0f, 0f,
             0f, 0f,
             0f, 0f
-        });
+        ]);
         mesh.SetVerticesCount(3);
-        mesh.SetIndices(new[] { 0, 1, 2 });
+        mesh.SetIndices([0, 1, 2]);
         mesh.SetIndicesCount(3);
         return mesh;
     }

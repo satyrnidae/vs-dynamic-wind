@@ -1,8 +1,8 @@
 // Maple leaf block that drops a samara (maple seed) for the wind to carry.
 
-using DynamicWind.Config;
 using System;
 using System.Collections.Generic;
+using DynamicWind.Config;
 using Vintagestory.API.Common;
 using Vintagestory.API.MathTools;
 using Vintagestory.GameContent;
@@ -18,30 +18,16 @@ namespace DynamicWind.Blocks;
 /// the vanilla decay tick and adds a very rare seed drop that depends on wind and season.
 ///
 /// Rules:
-///  - The local wind speed at the leaf must be more than <see cref="MinWindSpeed"/> (90%).
+///  - The local wind speed at the leaf must be more than <c>MinWindSpeed</c>.
 ///  - The date must be in season. A regular maple (sugar or Norway) drops from late summer to the end of
 ///    October. A crimson king maple also drops in late spring (mid-May to early June).
 ///  - The windows use the hemisphere-aware <see cref="IGameCalendar.GetSeasonRel"/> (0..1). A tree in the
 ///    southern hemisphere therefore drops in its own local autumn and spring.
-///  - The chance per tick is very low (1 in 10 000). Each position has a cooldown of at least one game hour.
+///  - The chance per tick is very low. Each position also has a cooldown.
 /// </summary>
 public class BlockMapleLeaves : BlockLeaves
 {
-    private static double DropChancePerTick => MagicNumbers.Current.Server.MapleLeaves.DropChancePerTick;
-    private static double CooldownHours => MagicNumbers.Current.Server.MapleLeaves.CooldownHours;
-    private static double MinWindSpeed => MagicNumbers.Current.Server.MapleLeaves.MinWindSpeed;
-
-    // Season windows in GetSeasonRel (0..1). In the north, seasonRel == YearRel, so Month = ceil(seasonRel*12).
-    // The windows match the requested calendar months. The engine offsets the south by half a year.
-    // Late summer to end of October.
-    private static float MapleStart => MagicNumbers.Current.Server.MapleLeaves.MapleStart;
-    private static float MapleEnd => MagicNumbers.Current.Server.MapleLeaves.MapleEnd;
-    // Mid-May to early June.
-    private static float CrimsonSpringStart => MagicNumbers.Current.Server.MapleLeaves.CrimsonSpringStart;
-    private static float CrimsonSpringEnd => MagicNumbers.Current.Server.MapleLeaves.CrimsonSpringEnd;
-    // Late August to early October.
-    private static float CrimsonFallStart => MagicNumbers.Current.Server.MapleLeaves.CrimsonFallStart;
-    private static float CrimsonFallEnd => MagicNumbers.Current.Server.MapleLeaves.CrimsonFallEnd;
+    private static MagicNumbers.MapleLeavesGroup MapleLeavesTuning => MagicNumbers.Current.Server.MapleLeaves;
 
     // Marker that the random tick passes, so that OnServerGameTick can tell the seed drop check from decay.
     // It is a boxed string, as in the "melt" marker convention of vanilla BlockLeaves, and not a bare
@@ -51,16 +37,18 @@ public class BlockMapleLeaves : BlockLeaves
 
     // Drop cooldown per position (server, main thread only). The key is (x, y, z). The value is the game hour of the
     // last drop.
-    private static readonly Dictionary<(int, int, int), double> lastDropHour = new();
+    private static readonly Dictionary<(int, int, int), double> LAST_DROP_HOUR = new();
 
     private bool isMapleLeaf;
     private bool isCrimson;
     private AssetLocation? seedCode;
 
+    // The name "api" hides the base field. It stays, because it matches the parameter of the base method.
+    // ReSharper disable once ParameterHidesMember
     public override void OnLoaded(ICoreAPI api)
     {
         base.OnLoaded(api);
-        string wood = LastCodePart(0);  // The code is leavesbranchy-<type>-<wood>.
+        string wood = LastCodePart();  // The code is leavesbranchy-<type>-<wood>.
         string type = LastCodePart(1);
         isCrimson = wood == "crimsonkingmaple";
         isMapleLeaf = (wood == "maple" || isCrimson) && type.StartsWith("grown");
@@ -72,7 +60,7 @@ public class BlockMapleLeaves : BlockLeaves
         // Keep the vanilla decay tick. On a rare independent roll, also schedule a wind drop check on the
         // main thread. This method runs on a worker thread, so only the random roll happens here.
         bool baseWants = base.ShouldReceiveServerGameTicks(world, pos, offThreadRandom, out extra);
-        if (isMapleLeaf && offThreadRandom.NextDouble() < DropChancePerTick)
+        if (isMapleLeaf && offThreadRandom.NextDouble() < MapleLeavesTuning.DropChancePerTick)
         {
             extra = MapleDropMarker;
             return true;
@@ -82,7 +70,7 @@ public class BlockMapleLeaves : BlockLeaves
 
     public override void OnServerGameTick(IWorldAccessor world, BlockPos pos, object? extra = null)
     {
-        if (extra is string marker && marker == MapleDropMarker)
+        if (extra is MapleDropMarker)
         {
             TryWindDrop(world, pos);
             return;
@@ -98,15 +86,17 @@ public class BlockMapleLeaves : BlockLeaves
         float seasonRel = world.Calendar.GetSeasonRel(pos);
         if (!InSeason(seasonRel)) return;
 
-        // The local wind must be strong (more than 90%). On the server, this query goes through the
+        // The local wind must be stronger than <c>MinWindSpeed</c>. On the server, this query goes through the
         // directional wind hook, so it gives the real field magnitude at the leaf.
-        if (world.BlockAccessor.GetWindSpeedAt(pos).Length() < MinWindSpeed) return;
+        if (world.BlockAccessor.GetWindSpeedAt(pos).Length() < MapleLeavesTuning.MinWindSpeed) return;
 
-        // Each leaf waits at least one game hour between drops.
+        // Each leaf waits for the cooldown between drops.
         double now = world.Calendar.TotalHours;
         var key = (pos.X, pos.Y, pos.Z);
-        if (lastDropHour.TryGetValue(key, out double last) && now - last < CooldownHours) return;
-        lastDropHour[key] = now;
+        // The table is static and survives a world change. A time later than now is from another world.
+        if (LAST_DROP_HOUR.TryGetValue(key, out double last) && now >= last
+            && now - last < MapleLeavesTuning.CooldownHours) return;
+        LAST_DROP_HOUR[key] = now;
         PruneCooldowns(now);
 
         Item? seed = world.GetItem(seedCode);
@@ -118,17 +108,18 @@ public class BlockMapleLeaves : BlockLeaves
     private bool InSeason(float s)
     {
         if (isCrimson)
-            return (s >= CrimsonSpringStart && s <= CrimsonSpringEnd) || (s >= CrimsonFallStart && s <= CrimsonFallEnd);
-        return s >= MapleStart && s <= MapleEnd;
+            return (s >= MapleLeavesTuning.CrimsonSpringStart && s <= MapleLeavesTuning.CrimsonSpringEnd)
+                || (s >= MapleLeavesTuning.CrimsonFallStart && s <= MapleLeavesTuning.CrimsonFallEnd);
+        return s >= MapleLeavesTuning.MapleStart && s <= MapleLeavesTuning.MapleEnd;
     }
 
     /// <summary>Removes expired cooldown entries when the table grows, so the table has a size limit.</summary>
     private static void PruneCooldowns(double now)
     {
-        if (lastDropHour.Count < 4096) return;
+        if (LAST_DROP_HOUR.Count < 4096) return;
         var stale = new List<(int, int, int)>();
-        foreach (KeyValuePair<(int, int, int), double> kv in lastDropHour)
-            if (now - kv.Value >= CooldownHours) stale.Add(kv.Key);
-        foreach ((int, int, int) k in stale) lastDropHour.Remove(k);
+        foreach (KeyValuePair<(int, int, int), double> kv in LAST_DROP_HOUR)
+            if (now < kv.Value || now - kv.Value >= MapleLeavesTuning.CooldownHours) stale.Add(kv.Key);
+        foreach ((int, int, int) k in stale) LAST_DROP_HOUR.Remove(k);
     }
 }

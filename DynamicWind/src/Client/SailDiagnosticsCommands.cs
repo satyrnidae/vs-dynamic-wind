@@ -1,5 +1,6 @@
-// Client chat commands for sail diagnostics: .dwind sail and .dwind sailgraph.
+// Client chat commands (.dwind sail and .dwind sailgraph) for sail diagnostics.
 
+using System.Globalization;
 using System.Text;
 using DynamicWind.Client.Gui;
 using DynamicWind.Config;
@@ -14,15 +15,9 @@ namespace DynamicWind.Client;
 /// <summary>Client-side sail trim diagnostics (<c>.dwind sail</c>, <c>.dwind sailgraph</c>). This class
 /// does not handle trim input. <c>SailboatWind.HandleCtrlTrim</c> handles it, with Ctrl+A/D on the turn
 /// keys of the tiller.</summary>
-internal sealed class SailDiagnosticsCommands
+internal sealed class SailDiagnosticsCommands(ICoreClientAPI capi)
 {
-    private readonly ICoreClientAPI capi;
     private GuiDialogSailGraph? sailGraph;
-
-    public SailDiagnosticsCommands(ICoreClientAPI capi)
-    {
-        this.capi = capi;
-    }
 
     public void Register()
     {
@@ -60,7 +55,7 @@ internal sealed class SailDiagnosticsCommands
             ? Lang.Get("dynamicwind:command-sail-client-config-missing")
             : Lang.Get("dynamicwind:command-sail-client-config", cfg.SailboatEnabled, cfg.SailboatSailAngleEnabled));
 
-        Entity? boat = (capi.World?.Player?.Entity?.MountedOn as IMountableSeat)?.Entity;
+        Entity? boat = capi.World?.Player?.Entity?.MountedOn?.Entity;
         var trim = boat?.GetBehavior<EntityBehaviorSailTrim>();
         if (trim == null)
         {
@@ -69,7 +64,8 @@ internal sealed class SailDiagnosticsCommands
         }
 
         sb.AppendLine(Lang.Get("dynamicwind:command-sail-client-behavior-state", boat!.WatchedAttributes.GetInt("sailPosition"),
-            trim.TargetAngleDeg.ToString("0.0"), trim.CurrentAngleDeg.ToString("0.0")));
+            trim.TargetAngleDeg.ToString("0.0", CultureInfo.InvariantCulture),
+            trim.CurrentAngleDeg.ToString("0.0", CultureInfo.InvariantCulture)));
         sb.Append(Lang.Get("dynamicwind:command-sail-client-swing", EntityBehaviorSailTrim.SwingAnimCode, trim.SwingAnimationActive));
         return TextCommandResult.Success(sb.ToString());
     }

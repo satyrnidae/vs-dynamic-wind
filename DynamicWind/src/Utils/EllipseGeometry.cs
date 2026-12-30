@@ -6,27 +6,30 @@ using DynamicWind.PressureSystem;
 namespace DynamicWind.Utils;
 
 /// <summary>
-/// Shared math for the elliptical footprint of a <see cref="PressureCell"/>. A cell is not circular. It
-/// is longer along its direction of travel. <see cref="PressureCell.RadiusMinor"/> is the along-stream
-/// radius and <see cref="PressureCell.Radius"/> is the cross-stream radius.
-/// <see cref="PressureCell.Orientation"/> rotates the ellipse. <c>WindField</c> uses this math for
-/// falloff and gradient samples. <c>WindFieldSimulation</c> uses it for despawn radius checks.
+/// Shared math for the elliptical footprint of a <see cref="PressureCell"/>. A cell is not circular. It is shorter
+/// along its direction of travel than across it. <see cref="PressureCell.RadiusMinor"/> is the along-stream radius
+/// and <see cref="PressureCell.Radius"/> is the cross-stream radius. <see cref="PressureCell.Orientation"/> rotates
+/// the ellipse.
+///
+/// <c>WindField</c> uses this math for falloff and gradient samples. <c>WindFieldSimulation</c> uses it for despawn
+/// radius checks.
 /// </summary>
 internal static class EllipseGeometry
 {
-    /// <summary>Projects a (dx, dz) offset from the center of a cell onto its along-stream and cross-stream
-    /// axes.</summary>
-    private static void ProjectAxes(PressureCell cell, double dx, double dz,
-        out double along, out double cross, out double rMinor, out double rMajor,
-        out double alongX, out double alongZ, out double crossX, out double crossZ)
+    /// <summary>The two unit axes of an ellipse and an offset on those axes. The along axis is the minor
+    /// (along-stream) axis. The cross axis is the major (cross-stream) axis.</summary>
+    private readonly record struct Projection(double Along, double Cross, double AlongX, double AlongZ,
+        double CrossX, double CrossZ);
+
+    private static Projection Project(double orientation, double dx, double dz)
     {
-        crossX = Math.Cos(cell.Orientation); crossZ = Math.Sin(cell.Orientation);
-        alongX = -crossZ; alongZ = crossX;
-        along = dx * alongX + dz * alongZ;
-        cross = dx * crossX + dz * crossZ;
-        rMinor = cell.RadiusMinor > 1e-3f ? cell.RadiusMinor : cell.Radius;
-        rMajor = cell.Radius;
+        double crossX = Math.Cos(orientation), crossZ = Math.Sin(orientation);
+        double alongX = -crossZ, alongZ = crossX;
+        return new Projection(dx * alongX + dz * alongZ, dx * crossX + dz * crossZ, alongX, alongZ, crossX, crossZ);
     }
+
+    /// <summary>A minor radius of zero means a circle.</summary>
+    private static double MinorOrMajor(double radiusMinor, double radius) => radiusMinor > 1e-3 ? radiusMinor : radius;
 
     /// <summary>
     /// Returns the normalized squared distance of the elliptical gaussian from the center of a cell to a
@@ -36,10 +39,9 @@ internal static class EllipseGeometry
     /// </summary>
     public static double Norm2(PressureCell cell, double dx, double dz)
     {
-        ProjectAxes(cell, dx, dz, out double along, out double cross, out double rMinor, out double rMajor,
-            out _, out _, out _, out _);
-        double au = along / rMinor;
-        double cu = cross / rMajor;
+        Projection axes = Project(cell.Orientation, dx, dz);
+        double au = axes.Along / MinorOrMajor(cell.RadiusMinor, cell.Radius);
+        double cu = axes.Cross / cell.Radius;
         return au * au + cu * cu;
     }
 
@@ -51,8 +53,10 @@ internal static class EllipseGeometry
     /// </summary>
     public static void Radial(PressureCell cell, double dx, double dz, out double nx, out double nz)
     {
-        ProjectAxes(cell, dx, dz, out double along, out double cross, out double rMinor, out double rMajor,
-            out double alongX, out double alongZ, out double crossX, out double crossZ);
+        (double along, double cross, double alongX, double alongZ, double crossX, double crossZ) =
+            Project(cell.Orientation, dx, dz);
+        double rMinor = MinorOrMajor(cell.RadiusMinor, cell.Radius);
+        double rMajor = cell.Radius;
         double gx = along / (rMinor * rMinor) * alongX + cross / (rMajor * rMajor) * crossX;
         double gz = along / (rMinor * rMinor) * alongZ + cross / (rMajor * rMajor) * crossZ;
         double glen = Math.Sqrt(gx * gx + gz * gz);
@@ -76,12 +80,9 @@ internal static class EllipseGeometry
     {
         double dist = Math.Sqrt(dx * dx + dz * dz);
         if (dist < 1e-6) return radius;
-        double crossX = Math.Cos(orientation), crossZ = Math.Sin(orientation);
-        double alongX = -crossZ, alongZ = crossX;
-        double ndx = dx / dist, ndz = dz / dist;
-        double along = ndx * alongX + ndz * alongZ;
-        double cross = ndx * crossX + ndz * crossZ;
-        double rMinor = radiusMinor > 1e-3 ? radiusMinor : radius;
+        Projection axes = Project(orientation, dx / dist, dz / dist);
+        double along = axes.Along, cross = axes.Cross;
+        double rMinor = MinorOrMajor(radiusMinor, radius);
         double rMajor = radius;
         double f = (along * along) / (rMinor * rMinor) + (cross * cross) / (rMajor * rMajor);
         return f > 1e-9 ? 1.0 / Math.Sqrt(f) : rMajor;

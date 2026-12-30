@@ -1,4 +1,4 @@
-// Shared wind math for the vane block entities: occlusion gate, target yaw and speed.
+// Shared wind math for the vane block entities. It holds the occlusion gate, target yaw and speed.
 
 using System;
 using Vintagestory.API.Common;
@@ -27,8 +27,7 @@ internal static class VaneWind
     {
         if (wind.X * wind.X + wind.Z * wind.Z < 1e-8) return float.NaN; // The wind is calm.
         // The arrow points downwind, away from the source. The +pi/2 term corrects the rendered orientation
-        // of the model arrow, so the arrow points along the true downwind bearing. An earlier -pi/2 term was
-        // 90 deg off in the other direction and pointed the arrow into the wind.
+        // of the model arrow, so the arrow points along the true downwind bearing.
         return (float)(Math.Atan2(wind.X, wind.Z) + Math.PI / 2.0);
     }
 

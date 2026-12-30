@@ -22,7 +22,7 @@ public class WeathervaneRenderer : VaneRendererBase
     public WeathervaneRenderer(ICoreClientAPI capi, BlockEntityWeathervane be) : base(capi, be.Pos.ToVec3d())
     {
         this.be = be;
-        turnSqueak = new TurnSqueakSound(capi, pos);
+        turnSqueak = new TurnSqueakSound(capi, Pos);
     }
 
     public void SetMesh(MeshRef mesh) => meshref = mesh;
@@ -31,16 +31,16 @@ public class WeathervaneRenderer : VaneRendererBase
     {
         if (meshref == null || meshref.Disposed) return;
 
-        if (!capi.IsGamePaused)
+        if (!Capi.IsGamePaused)
         {
             be.SampleWind(out float targetYaw, out double windSpeed);
             currentYaw = VaneTurnRate.EaseYaw(currentYaw, targetYaw, windSpeed, dt, turnSqueak);
         }
 
-        Vec3d cam = capi.World.Player.Entity.CameraPos;
+        Vec3d cam = Capi.World.Player.Entity.CameraPos;
         IStandardShaderProgram prog = BeginRender();
         prog.ModelMatrix = BuildYawMatrix(cam, currentYaw).Values;
-        capi.Render.RenderMesh(meshref);
+        Capi.Render.RenderMesh(meshref);
         EndRender(prog);
     }
 
