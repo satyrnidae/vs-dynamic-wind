@@ -20,20 +20,20 @@ internal static class FarCloudRainPatch
 {
     public static void Apply(Harmony harmony, ILogger logger)
     {
-        MethodInfo? target = AccessTools.Method(typeof(WeatherDataReaderBase), "LoadLerp");
-        if (target == null || AccessTools.Field(typeof(WeatherDataReaderBase), "api") == null
-            || AccessTools.Field(typeof(WeatherDataReaderBase), "ws") == null)
-        {
-            logger.Warning("[dynamicwind] WeatherDataReaderBase.LoadLerp not found; far clouds show no rain.");
-            return;
-        }
         try
         {
+            MethodInfo? target = AccessTools.Method(typeof(WeatherDataReaderBase), "LoadLerp");
+            if (target == null || AccessTools.Field(typeof(WeatherDataReaderBase), "api") == null
+                || AccessTools.Field(typeof(WeatherDataReaderBase), "ws") == null)
+            {
+                logger.Warning("[dynamicwind] WeatherDataReaderBase.LoadLerp not found; far clouds show no rain.");
+                return;
+            }
             harmony.Patch(target, postfix: new HarmonyMethod(typeof(FarCloudRainPatch), nameof(Postfix)));
         }
         catch (Exception e)
         {
-            logger.Warning("[dynamicwind] Failed to patch LoadLerp; far clouds show no rain: {0}", e);
+            logger.Warning("[dynamicwind] Failed to patch WeatherDataReaderBase.LoadLerp; far clouds show no rain: {0}", e);
         }
     }
 
